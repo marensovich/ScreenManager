@@ -1,0 +1,18 @@
+# Default: let Git normalize text files (LF in the repository)
+* text=auto
+
+# Must stay LF on every OS (run by sh)
+gradlew text eol=lf
+*.sh    text eol=lf
+
+# Windows scripts: CRLF on every OS
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+*.iss   text eol=crlf
+
+# Binary
+*.jar   binary
+*.png   binary
+*.ico   binary
+*.apk   binary
