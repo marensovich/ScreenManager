@@ -57,6 +57,11 @@ int run_selftest(const SelftestOptions& o) {
 
     std::ofstream dump;
     if (!o.out_file.empty()) dump.open(o.out_file, std::ios::binary);
+    std::ofstream raw;
+    if (!o.raw_file.empty()) {
+        raw.open(o.raw_file, std::ios::binary);
+        enc.set_keep_raw(true);
+    }
 
     std::vector<double> enc_ms, sizes_kb;
     int frames = 0, timeouts = 0, slices_total = 0;
@@ -72,7 +77,14 @@ int run_selftest(const SelftestOptions& o) {
         if (!ctx1) rtv.Reset();
     }
     uint64_t next_synth = now_ns();
+    uint64_t trim_at = o.trim ? now_ns() + 1'000'000'000ull : 0;
     while (now_ns() < t_end) {
+        if (trim_at && now_ns() >= trim_at) {
+            trim_at = 0;
+            auto m = process_memory();
+            trim_working_set();
+            std::printf("trim after 1 s: working set %.1f MB -> %.1f MB\n", m.ws_mb, process_memory().ws_mb);
+        }
         DesktopCapture::Info info;
         auto r = cap.acquire(o.synthetic_motion ? 1 : 100, info);
         if (o.synthetic_motion) {
@@ -118,6 +130,7 @@ int run_selftest(const SelftestOptions& o) {
         bytes += out.data.size();
         ++frames;
         if (dump) dump.write(reinterpret_cast<const char*>(out.data.data()), std::streamsize(out.data.size()));
+        if (raw) raw.write(reinterpret_cast<const char*>(out.raw.data()), std::streamsize(out.raw.size()));
     }
     std::printf("frames encoded: %d in %.1f s (static-screen timeouts: %d)\n", frames, o.seconds, timeouts);
     if (frames) {
@@ -126,6 +139,11 @@ int run_selftest(const SelftestOptions& o) {
         std::printf("frame KiB: avg %.1f  max %.1f   slices/frame %.1f   bitrate %.1f Mbit/s\n", mean(sizes_kb),
                     percentile(sizes_kb, 100), double(slices_total) / frames, double(bytes) * 8 / 1e6 / o.seconds);
     }
+    {
+        auto m = process_memory();
+        std::printf("memory: working set %.1f MB (peak %.1f), private %.1f MB\n", m.ws_mb, m.peak_ws_mb, m.private_mb);
+    }
+    std::printf("POC type 2 rewrite: %s\n", enc.poc2_active() ? "on" : "off");
     std::printf("SELFTEST OK\n");
     return 0;
 }

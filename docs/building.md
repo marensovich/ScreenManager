@@ -5,6 +5,8 @@
 Нужны Visual Studio 2022 (Desktop C++, Windows SDK), CMake 3.24+ и Ninja (входят в VS).
 Заголовки NVENC (`nv-codec-headers`) CMake скачивает сам через FetchContent. NVIDIA Video Codec SDK
 и CUDA не нужны: `nvEncodeAPI64.dll` поставляется с драйвером и загружается во время работы.
+Так же скачиваются заголовки NVAPI (`NVIDIA/nvapi`, MIT, закреплённый коммит с проверкой SHA-256; без сети —
+`-DTD_NVAPI_DIR=<папка с nvapi.h>`). Библиотека `nvapi64.lib` не линкуется: функции берутся из `nvapi64.dll` драйвера.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\build-pc.ps1 -Test
@@ -16,8 +18,8 @@ powershell -ExecutionPolicy Bypass -File tools\build-pc.ps1 -Test
 | Файл | Что |
 |------|-----|
 | `tabdisplayd.exe` | служба / программа |
-| `td_tests.exe` | юнит-тесты ядра: протокол (по общим векторам), H.264 (разбор и патч SPS), профили, TOML, config, логи |
-| `td_selftest.exe` | проверка захвата и NVENC без планшета: пишет `.h264`, печатает время кодирования |
+| `td_tests.exe` | юнит-тесты ядра: протокол (по общим векторам), H.264 (разбор и патч SPS, POC type 0 → 2), профили, TOML, config, логи |
+| `td_selftest.exe` | проверка захвата и NVENC без планшета: пишет `.h264` (`--out`, `--raw` — до перезаписи), печатает время кодирования и память (`--trim` — как в службе). Отладка перезаписи H.264: `--to-poc0 in out` (2 → 0) и `--rewrite in out` (0 → 2) |
 | `tabdisplay.apk` | кладётся сюда скриптом сборки Android; служба ставит APK из своей папки |
 
 Пресет `core-only` собирает только ядро и тесты, без Windows-части (для проверки на других компиляторах).
@@ -48,6 +50,27 @@ JDK создаёт служебный AF_UNIX-сокет в `%TEMP%`. Если `
 ```powershell
 $env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=D:\path\to\android\.gradle\jtmp"
 ```
+
+## Драйвер SudoVDA (`tools/build-driver.ps1`)
+
+Нужны Visual Studio с компонентом «Windows Driver Kit» (`Component.Microsoft.Windows.DriverKit`) и WDK
+(проверено: VS 2026 + WDK 10.0.26100). Исходники — https://github.com/SudoMaker/SudoVDA (MIT), по умолчанию
+скрипт ищет их в `..\ext\SudoVDA` рядом с репозиторием.
+
+```powershell
+git clone https://github.com/SudoMaker/SudoVDA ..\ext\SudoVDA
+powershell -ExecutionPolicy Bypass -File tools\build-driver.ps1
+```
+
+Скрипт собирает драйвер (Release x64), подписывает `SudoVDA.dll` и `sudovda.cat` сертификатом
+`CN=TabDisplay Driver Signing` и кладёт пакет в `installer\drivers\sudovda` (папка в `.gitignore`).
+Сертификат создаётся один раз в хранилище текущего пользователя (`Cert:\CurrentUser\My`), его закрытый ключ
+не экспортируется. В пакет попадает только открытая часть, `sudovda.cer`: установщик добавляет её в доверенные
+корневые и доверенные издатели на целевом ПК. Пакет, подписанный на другой машине, — с другим сертификатом.
+
+Особенности сборки с VS 2026: в WDK 10.0.26100 есть MSBuild-задачи только для VS 2022, скрипт подставляет
+`VisualStudioVersion=17.0`; новый компилятор выдаёт предупреждения анализа в заголовках UMDF 2.25 самого WDK,
+поэтому для этой сборки отключён `/WX`.
 
 ## Проверка без планшета
 

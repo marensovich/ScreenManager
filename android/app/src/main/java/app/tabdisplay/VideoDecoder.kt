@@ -81,6 +81,7 @@ class VideoDecoder(
     private val clock: ClockSync,
     private val onNeedIdr: () -> Unit,
     private val onFirstFrame: () -> Unit,
+    private val hints: PerfHints? = null,
 ) {
     private val lock = ReentrantLock()
     private val surfaceReady = lock.newCondition()
@@ -97,6 +98,26 @@ class VideoDecoder(
     private val renderThread = HandlerThread("render-cb").apply { start() }
     private val renderHandler = Handler(renderThread.looper)
     @Volatile private var gotFirst = false
+
+    // diagnostics (debug log, once a second): how long the network thread waits for input buffers,
+    // how many access units sit inside the decoder
+    private val diagIn = java.util.concurrent.atomic.AtomicLong()
+    private val diagOut = java.util.concurrent.atomic.AtomicLong()
+    private var diagWaitNs = 0L; private var diagWaitMax = 0L; private var diagWaits = 0; private var diagMiss = 0
+    private var diagMaxInflight = 0L; private var diagLastNs = 0L
+    private fun diagDequeue(c: MediaCodec, timeoutUs: Long): Int {
+        val t = System.nanoTime()
+        val idx = c.dequeueInputBuffer(timeoutUs)
+        val w = System.nanoTime() - t
+        diagWaitNs += w; diagWaits++; if (w > diagWaitMax) diagWaitMax = w; if (idx < 0) diagMiss++
+        if (t - diagLastNs > 1_000_000_000L) {
+            if (diagLastNs != 0L) TdLog.d("dec diag: input wait avg %.2f max %.2f ms, miss %d, in decoder now %d max %d".format(
+                diagWaitNs / 1e6 / maxOf(diagWaits, 1), diagWaitMax / 1e6, diagMiss, diagIn.get() - diagOut.get(), diagMaxInflight))
+            diagLastNs = t; diagWaitNs = 0; diagWaitMax = 0; diagWaits = 0; diagMiss = 0; diagMaxInflight = 0
+        }
+        return idx
+    }
+    private fun diagQueued() { val n = diagIn.incrementAndGet() - diagOut.get(); if (n > diagMaxInflight) diagMaxInflight = n }
 
     // current access unit (whole-frame mode: slices accumulate in one input buffer)
     private var curIdx = -1
@@ -141,6 +162,7 @@ class VideoDecoder(
             return
         }
         partial = cfg.decoderFlags and Proto.DEC_PARTIAL_FRAMES != 0 && Decoders.supportsPartial(info, cfg.codec)
+        hints?.setFps(cfg.fps)
         val fmt = Decoders.format(cfg.codec, cfg.width, cfg.height, cfg.fps, cfg.decoderFlags, cfg.csd, partial)
         try {
             val c = MediaCodec.createByCodecName(info.name)
@@ -148,9 +170,11 @@ class VideoDecoder(
             c.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
             c.setOnFrameRenderedListener({ _, ptsUs, ns ->
                 // systemNano should be System.nanoTime(), but some decoders report another clock: fall back to
-                // the callback time (a few ms late) when it is clearly not ours
+                // the callback time when it is clearly not ours. The callback itself may come late (Qualcomm on
+                // Android 11 reports a frame once the next one replaces it: seconds later on a still desktop), so
+                // a timestamp that old is still the real present time.
                 val now = System.nanoTime()
-                stats.onRendered(ptsUs, if (ns in (now - 500_000_000L)..(now + 50_000_000L)) ns else now)
+                stats.onRendered(ptsUs, if (ns in (now - 10_000_000_000L)..(now + 50_000_000L)) ns else now)
             }, renderHandler)
             c.start()
             codec = c
@@ -197,6 +221,7 @@ class VideoDecoder(
     /** VIDEO slice from the network thread. Must consume [len] bytes from [conn]. */
     fun onVideo(h: VideoHeader, len: Int, conn: Connection) {
         val now = System.nanoTime()
+        if (h.slice == 0 && (h.frameId and 63L) == 1L) hints?.registerNetThread()  // cheap; catches reconnects
         lock.lock()
         try {
             if (failed && config != null) {
@@ -223,7 +248,7 @@ class VideoDecoder(
     private fun feedPartial(c: MediaCodec, h: VideoHeader, len: Int, conn: Connection, now: Long) {
         if (h.slice == 0) { curFrame = h.frameId; curFirstNs = now; curBytes = 0; curBroken = false }
         if (curFrame != h.frameId || curBroken) { conn.skip(len); return }
-        val idx = c.dequeueInputBuffer(50_000)
+        val idx = diagDequeue(c, 50_000)
         if (idx < 0) { conn.skip(len); curBroken = true; onNeedIdr(); return }
         val buf = c.getInputBuffer(idx)!!
         buf.clear()
@@ -233,13 +258,13 @@ class VideoDecoder(
         val last = h.slice == h.slices - 1
         val q = System.nanoTime()
         c.queueInputBuffer(idx, 0, len, h.ptsUs, if (last) 0 else MediaCodec.BUFFER_FLAG_PARTIAL_FRAME)
-        if (last) stats.onFrameQueued(h, curBytes, curFirstNs, q, captureLocal(h))
+        if (last) { diagQueued(); stats.onFrameQueued(h, curBytes, curFirstNs, q, captureLocal(h)) }
     }
 
     private fun feedWhole(c: MediaCodec, h: VideoHeader, len: Int, conn: Connection, now: Long) {
         if (h.slice == 0) {
             if (curIdx >= 0) c.queueInputBuffer(curIdx, 0, 0, 0, 0) // previous frame never completed
-            curIdx = c.dequeueInputBuffer(50_000)
+            curIdx = diagDequeue(c, 50_000)
             curBuf = if (curIdx >= 0) c.getInputBuffer(curIdx)!!.also { it.clear() } else null
             curFrame = h.frameId; curFirstNs = now; curBytes = 0
             if (curIdx < 0) onNeedIdr()
@@ -255,12 +280,14 @@ class VideoDecoder(
             val q = System.nanoTime()
             c.queueInputBuffer(curIdx, 0, curBytes, h.ptsUs, 0)
             curIdx = -1; curBuf = null
+            diagQueued()
             stats.onFrameQueued(h, curBytes, curFirstNs, q, captureLocal(h))
         }
     }
 
     private fun outputLoop(c: MediaCodec) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
+        hints?.registerDecoderThread()
         val info = MediaCodec.BufferInfo()
         val next = MediaCodec.BufferInfo()
         try {
@@ -270,18 +297,24 @@ class VideoDecoder(
                     if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) TdLog.i("output format ${c.outputFormat}")
                     continue
                 }
-                stats.onDecoded(info.presentationTimeUs, System.nanoTime())
+                diagOut.incrementAndGet()
+                hints?.report(stats.onDecoded(info.presentationTimeUs, System.nanoTime()))
                 // a newer frame already decoded? show only the newest one
                 while (true) {
                     val n = c.dequeueOutputBuffer(next, 0)
                     if (n < 0) break
-                    stats.onDecoded(next.presentationTimeUs, System.nanoTime())
+                    diagOut.incrementAndGet()
+                    hints?.report(stats.onDecoded(next.presentationTimeUs, System.nanoTime()))
                     c.releaseOutputBuffer(idx, false)
                     stats.onDropped(info.presentationTimeUs)
                     idx = n
                     info.set(next.offset, next.size, next.presentationTimeUs, next.flags)
                 }
-                c.releaseOutputBuffer(idx, true)
+                // Render "now", not at the buffer's pts. releaseOutputBuffer(idx, true) stamps the buffer with the
+                // PC capture time; SurfaceFlinger then presents every queued buffer in turn instead of dropping
+                // stale ones, the decoder runs out of output buffers and 4-7 frames pile up inside it
+                // (Lenovo P11 Pro: 116 -> 61 ms capture-to-screen, drops 31% -> 1%).
+                c.releaseOutputBuffer(idx, System.nanoTime())
                 if (!gotFirst) { gotFirst = true; onFirstFrame() }
             }
         } catch (e: IllegalStateException) {

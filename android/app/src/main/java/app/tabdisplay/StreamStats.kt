@@ -91,11 +91,13 @@ class StreamStats {
         return null
     }
 
-    fun onDecoded(ptsUs: Long, nowNs: Long) {
+    /** Returns the frame's work time on this side (first slice received -> decoded), ns; 0 if unknown. */
+    fun onDecoded(ptsUs: Long, nowNs: Long): Long {
         synchronized(lock) {
-            val f = find(ptsUs) ?: return
+            val f = find(ptsUs) ?: return 0
             f.decodedNs = nowNs
             decodeUs.add((nowNs - f.queuedNs) / 1000)
+            return nowNs - f.firstSliceNs
         }
     }
 

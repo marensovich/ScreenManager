@@ -2,6 +2,10 @@
 //   --install / --uninstall   register / remove the Windows service (admin)
 //   --service                 entry point used by the SCM
 //   --worker                  the actual app (started by the service as SYSTEM in the console session)
+//   --driver-status           exit code 0 if a SudoVDA device node exists, 2 if not
+//   --driver-install <inf>    create the SudoVDA device node and install the driver from the INF (admin)
+//   --driver-remove           remove the SudoVDA device node(s) (admin)
+//   --nv-profile on|off|status NVIDIA driver profile "prefer maximum performance" for tabdisplayd.exe (admin)
 //   --selftest [...]          capture + NVENC check without a tablet (see td_selftest)
 //   (no arguments)            run the app in the current user session (no service; sign-in screen not captured)
 #include <windows.h>
@@ -13,6 +17,8 @@
 
 #include "core/log.h"
 #include "win/app.h"
+#include "win/driver_install.h"
+#include "win/nv_profile.h"
 #include "win/selftest.h"
 #include "win/service.h"
 #include "win/util.h"
@@ -94,6 +100,67 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         std::wstring err;
         bool ok = service_uninstall(&err);
         say(ok ? L"Служба TabDisplay удалена." : L"Не удалось удалить службу: " + err, !ok, quiet);
+        return ok ? 0 : 1;
+    }
+    if (has("--driver-status")) {
+        attach_console();
+        int n = sudovda_device_count();
+        std::printf("SudoVDA device nodes: %d\n", n);
+        return n > 0 ? 0 : 2;
+    }
+    if (has("--driver-install")) {
+        std::wstring inf;
+        for (size_t i = 0; i + 1 < args.size(); ++i)
+            if (args[i] == "--driver-install") inf = widen(args[i + 1]);
+        std::error_code ec;
+        std::filesystem::create_directories(log_dir(), ec);
+        log::init(log_dir(), "driver", log::Level::Info);
+        if (inf.empty()) {
+            say(L"Укажите путь к SudoVDA.inf: --driver-install <путь>", true, quiet);
+            return 1;
+        }
+        std::wstring err;
+        bool reboot = false;
+        bool ok = sudovda_install(inf, &reboot, &err);
+        if (!ok) TD_LOGE("SudoVDA install failed: %s", narrow(err).c_str());
+        say(ok ? (reboot ? L"Драйвер SudoVDA установлен. Нужна перезагрузка." : L"Драйвер SudoVDA установлен.")
+               : L"Не удалось установить драйвер SudoVDA: " + err,
+            !ok, quiet);
+        return ok ? (reboot ? 3 : 0) : 1;
+    }
+    if (has("--driver-remove")) {
+        std::wstring err;
+        bool ok = sudovda_remove(&err);
+        say(ok ? L"Драйвер SudoVDA удалён." : L"Не удалось удалить драйвер SudoVDA: " + err, !ok, quiet);
+        return ok ? 0 : 1;
+    }
+    if (has("--nv-profile")) {
+        std::string mode;
+        for (size_t i = 0; i + 1 < args.size(); ++i)
+            if (args[i] == "--nv-profile") mode = args[i + 1];
+        if (mode == "status") {
+            attach_console();
+            std::string why;
+            auto st = nv_profile_state(&why);
+            std::printf("NVIDIA profile: %s%s%s\n",
+                        st == NvProfileState::On ? "on" : st == NvProfileState::Off ? "off" : "no NVIDIA driver",
+                        why.empty() ? "" : " - ", why.c_str());
+            return st == NvProfileState::On ? 0 : 2;
+        }
+        if (mode != "on" && mode != "off") {
+            say(L"Использование: --nv-profile on|off|status", true, quiet);
+            return 1;
+        }
+        std::error_code ec;
+        std::filesystem::create_directories(log_dir(), ec);
+        log::init(log_dir(), "driver", log::Level::Info);
+        std::string why;
+        bool ok = nv_profile_set(mode == "on", &why);
+        if (!ok) TD_LOGE("NVIDIA profile %s failed: %s", mode.c_str(), why.c_str());
+        say(ok ? (mode == "on" ? L"Профиль NVIDIA: максимальная производительность для TabDisplay."
+                               : L"Профиль NVIDIA для TabDisplay удалён.")
+               : L"Не удалось изменить профиль NVIDIA: " + widen(why),
+            !ok, quiet);
         return ok ? 0 : 1;
     }
     if (has("--selftest")) {

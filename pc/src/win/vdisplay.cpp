@@ -110,6 +110,18 @@ public:
         // Serial shows up in the EDID; keep it short and stable.
         std::string sn = serial.size() > 13 ? serial.substr(serial.size() - 13) : serial;
         strncpy_s(p.SerialNumber, sn.c_str(), _TRUNCATE);
+        if (!current_ && !cleared_leftover_) {
+            // A previous service process that crashed or was killed may have left this monitor behind; the
+            // driver's watchdog removes it within ~3 s. ADD with the same GUID would hand back that dying monitor
+            // (capture then fails once the watchdog fires), so remove it first and wait for its path to go.
+            cleared_leftover_ = true;
+            sudovda::RemoveParams rp{p.MonitorGuid};
+            DWORD rb = 0;
+            if (DeviceIoControl(dev_.get(), sudovda::IOCTL_REMOVE_VIRTUAL_DISPLAY, &rp, sizeof rp, nullptr, 0, &rb, nullptr)) {
+                TD_LOGI("SudoVDA: removed a monitor left by a previous run");
+                Sleep(500);
+            }
+        }
         sudovda::AddOut out{};
         DWORD br = 0;
         if (!DeviceIoControl(dev_.get(), sudovda::IOCTL_ADD_VIRTUAL_DISPLAY, &p, sizeof p, &out, sizeof out, &br,
@@ -134,6 +146,24 @@ public:
             TD_LOGE("SudoVDA: display added but no active path appeared (target %u)", out.TargetId);
             remove_locked();
             return std::nullopt;
+        }
+        // Windows restores the mode it remembers for this monitor (same GUID -> same EDID serial), e.g. 1920x1200
+        // after switching the profile to 2560x1600: set the requested mode explicitly.
+        DEVMODEW dm{};
+        dm.dmSize = sizeof dm;
+        if (EnumDisplaySettingsW(gdi->c_str(), ENUM_CURRENT_SETTINGS, &dm) &&
+            (dm.dmPelsWidth != w || dm.dmPelsHeight != h || dm.dmDisplayFrequency != hz)) {
+            uint32_t ow = dm.dmPelsWidth, oh = dm.dmPelsHeight, ohz = dm.dmDisplayFrequency;
+            dm.dmPelsWidth = w;
+            dm.dmPelsHeight = h;
+            dm.dmDisplayFrequency = hz;
+            dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
+            LONG rc = ChangeDisplaySettingsExW(gdi->c_str(), &dm, nullptr, CDS_UPDATEREGISTRY | CDS_NORESET, nullptr);
+            if (rc == DISP_CHANGE_SUCCESSFUL) rc = ChangeDisplaySettingsExW(nullptr, nullptr, nullptr, 0, nullptr);
+            if (rc == DISP_CHANGE_SUCCESSFUL)
+                TD_LOGI("SudoVDA: %ls was %ux%u@%u, set to %ux%u@%u", gdi->c_str(), ow, oh, ohz, w, h, hz);
+            else
+                TD_LOGW("SudoVDA: %ls is %ux%u@%u, setting %ux%u@%u failed (%ld)", gdi->c_str(), ow, oh, ohz, w, h, hz, rc);
         }
         MonitorHandle m;
         m.gdi_name = *gdi;
@@ -204,6 +234,8 @@ private:
         }
         return true;
     }
+
+    bool cleared_leftover_ = false;
 
     void remove_locked() {
         if (!current_ || !has_guid_ || !dev_.valid()) {

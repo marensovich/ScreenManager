@@ -40,7 +40,9 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
     private lateinit var client: StreamClient
     private lateinit var root: FrameLayout
     private lateinit var surfaceView: SurfaceView
-    private lateinit var cursorView: ImageView
+    private lateinit var cursorView: ImageView      // fallback when the SurfaceControl layer is not available
+    private lateinit var cursorLayer: CursorLayer
+    private var cursorBitmap: Bitmap? = null
     private lateinit var statsView: TextView
     private lateinit var statusBox: LinearLayout
     private lateinit var statusText: TextView
@@ -84,7 +86,7 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         Thread { decoders = Decoders.list() }.apply { start(); join(2000) }
-        client = StreamClient(::makeHello, this)
+        client = StreamClient(::makeHello, this, PerfHints(this))
         buildUi()
         immersive()
     }
@@ -122,6 +124,7 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
         vsyncOn = false
         main.removeCallbacks(statsTick)
         setBlank(false)
+        if (streaming) setSustained(false)
         streaming = false
         firstFrame = false
         super.onStop()
@@ -176,6 +179,10 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
             pivotX = 0f; pivotY = 0f
         }
         root.addView(cursorView, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START))
+        cursorLayer = CursorLayer(this) { ok ->
+            if (ok) { cursorView.visibility = View.GONE; layoutCursor() } else updateCursor()
+        }
+        root.addView(cursorLayer.host, 1, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         statsView = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -359,8 +366,10 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
     // ------------------------------------------------------------------------------------------ StreamClient.Ui
 
     override fun onState(state: StreamClient.State, detail: String) {
+        val was = streaming
         streaming = state == StreamClient.State.Streaming
-        if (!streaming) { firstFrame = false; cursorView.visibility = View.GONE }
+        if (streaming != was) setSustained(streaming)
+        if (!streaming) { firstFrame = false; cursorView.visibility = View.GONE; cursorLayer.update(false, 0f, 0f) }
         statusText.text = when (state) {
             StreamClient.State.Waiting, StreamClient.State.Closed -> detail.ifEmpty { "Ожидание ПК…" }
             StreamClient.State.Connected -> "Подключено к ПК"
@@ -413,19 +422,32 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
             px[i] = ((b[o + 3].toInt() and 0xFF) shl 24) or ((b[o].toInt() and 0xFF) shl 16) or
                 ((b[o + 1].toInt() and 0xFF) shl 8) or (b[o + 2].toInt() and 0xFF)
         }
-        cursorView.setImageBitmap(Bitmap.createBitmap(px, s.width, s.height, Bitmap.Config.ARGB_8888))
+        val bmp = Bitmap.createBitmap(px, s.width, s.height, Bitmap.Config.ARGB_8888)
+        cursorBitmap = bmp
+        cursorView.setImageBitmap(bmp)
+        val (w, h) = cursorSize(s)
+        cursorLayer.setShape(bmp, w, h)
         layoutCursor()
+    }
+
+    private fun cursorSize(s: CursorShape): Pair<Int, Int> {
+        if (streamW == 0 || root.width == 0) return s.width to s.height
+        return maxOf(1, (s.width * root.width.toFloat() / streamW).roundToInt()) to
+            maxOf(1, (s.height * root.height.toFloat() / streamH).roundToInt())
     }
 
     private fun layoutCursor() {
         val s = cursorShape ?: return
         if (streamW == 0) return
-        val sx = root.width.toFloat() / streamW
-        val sy = root.height.toFloat() / streamH
-        val lp = cursorView.layoutParams
-        lp.width = maxOf(1, (s.width * sx).roundToInt())
-        lp.height = maxOf(1, (s.height * sy).roundToInt())
-        cursorView.layoutParams = lp
+        val (w, h) = cursorSize(s)
+        if (cursorLayer.ready) {
+            cursorLayer.resize(w, h)
+        } else {
+            val lp = cursorView.layoutParams
+            lp.width = w
+            lp.height = h
+            cursorView.layoutParams = lp
+        }
         updateCursor()
     }
 
@@ -435,11 +457,29 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
         // hybrid: while a button is held the PC bakes the cursor into the video, so the overlay hides
         val show = streaming && firstFrame && !blanked && p.visible && cursorMode != "video" &&
             !(cursorMode == "hybrid" && p.buttons != 0)
+        val x = p.x * root.width.toFloat() / streamW
+        val y = p.y * root.height.toFloat() / streamH
+        if (cursorLayer.ready) {
+            // own SurfaceFlinger layer: one transaction, the window is not touched
+            cursorLayer.update(show, x, y)
+            return
+        }
         cursorView.visibility = if (show) View.VISIBLE else View.GONE
         if (!show) return
-        // translation only: no relayout, no redraw of the bitmap
-        cursorView.translationX = p.x * root.width.toFloat() / streamW
-        cursorView.translationY = p.y * root.height.toFloat() / streamH
+        // fallback: translation only, no relayout, no redraw of the bitmap
+        cursorView.translationX = x
+        cursorView.translationY = y
+    }
+
+    /** ТЗ: fixed clocks while streaming, so decode time does not jump with thermal/governor changes. */
+    private fun setSustained(on: Boolean) {
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        if (pm?.isSustainedPerformanceModeSupported != true) {
+            if (on) TdLog.i("sustained performance mode: not supported by this device")
+            return
+        }
+        window.setSustainedPerformanceMode(on)
+        TdLog.i("sustained performance mode: ${if (on) "on" else "off"}")
     }
 
     override fun onBlank(on: Boolean) = setBlank(on)

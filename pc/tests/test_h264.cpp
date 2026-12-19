@@ -136,3 +136,152 @@ TEST("h264: split and group annexb") {
     REQUIRE(si.has_value());
     CHECK(si->bitstream_restriction);
 }
+
+// ---------------------------------------------------------------- POC type 2
+
+static std::vector<uint8_t> nal_of(uint8_t hdr, BitWriter& w) {
+    auto rbsp = w.take();
+    std::vector<uint8_t> n = {hdr};
+    auto e = escape(rbsp);
+    n.insert(n.end(), e.begin(), e.end());
+    return n;
+}
+
+static std::vector<uint8_t> make_pps(bool cabac) {
+    BitWriter w;
+    w.ue(0);           // pps id
+    w.ue(0);           // sps id
+    w.u(1, cabac);     // entropy_coding_mode
+    w.u(1, 0);         // bottom_field_pic_order_in_frame_present
+    w.ue(0);           // slice groups - 1
+    w.ue(0);           // num_ref_idx_l0_default - 1
+    w.ue(0);
+    w.u(1, 0);         // weighted_pred
+    w.u(2, 0);
+    w.se(0);
+    w.se(0);
+    w.se(0);
+    w.u(1, 1);         // deblocking_filter_control_present
+    w.u(1, 0);
+    w.u(1, 0);         // redundant_pic_cnt_present
+    w.trailing();
+    return nal_of(0x68, w);
+}
+
+struct SliceSpec {
+    bool idr;
+    bool cabac;
+    uint32_t frame_num;
+    uint32_t poc_lsb;     // dropped by the rewrite
+    uint32_t first_mb;
+};
+
+// Writes the slice header; if poc0 the pic_order_cnt_lsb (4+2 = 6 bits) is present. Followed by payload bits.
+static void slice_header(BitWriter& w, const SliceSpec& s, bool poc0) {
+    w.ue(s.first_mb);
+    w.ue(s.idr ? 7 : 5);  // I / P (all slices same type)
+    w.ue(0);              // pps id
+    w.u(4, s.frame_num);  // log2_max_frame_num = 4
+    if (s.idr) w.ue(0);   // idr_pic_id
+    if (poc0) w.u(6, s.poc_lsb);
+    if (!s.idr) {
+        w.u(1, 0);  // num_ref_idx_active_override_flag
+        w.u(1, 0);  // ref_pic_list_modification_flag_l0
+    }
+    if (s.idr) {
+        w.u(1, 0);  // no_output_of_prior_pics
+        w.u(1, 0);  // long_term_reference_flag
+    } else {
+        w.u(1, 0);  // adaptive_ref_pic_marking_mode_flag
+    }
+    if (s.cabac && !s.idr) w.ue(0);  // cabac_init_idc
+    w.se(-3);                        // slice_qp_delta
+    w.ue(0);                         // disable_deblocking_filter_idc = 0
+    w.se(0);
+    w.se(0);
+}
+
+static std::vector<uint8_t> make_slice(const SliceSpec& s, bool poc0) {
+    BitWriter w;
+    slice_header(w, s, poc0);
+    if (s.cabac) {
+        while (w.bits() % 8) w.u(1, 1);  // cabac_alignment_one_bit
+        // "slice data" with zero runs that need emulation prevention
+        for (int b : {0x00, 0x00, 0x01, 0xAB, 0x00, 0x00, 0x00, 0x02, 0x7F, 0x80}) w.u(8, uint32_t(b));
+        w.trailing();
+    } else {
+        w.u(13, 0x1ABC);  // non-aligned "macroblock" bits
+        w.u(16, 0);
+        w.u(8, 3);
+        w.u(5, 0x15);
+        w.trailing();
+    }
+    return nal_of(s.idr ? 0x65 : 0x41, w);
+}
+
+static void append_nal(std::vector<uint8_t>& au, const std::vector<uint8_t>& n) {
+    for (int b : {0, 0, 0, 1}) au.push_back(uint8_t(b));
+    au.insert(au.end(), n.begin(), n.end());
+}
+
+static void check_poc2(bool cabac) {
+    LowLatencyRewriter rw(true);
+    SliceSpec idr0{true, cabac, 0, 0, 0}, idr1{true, cabac, 0, 0, 120}, p0{false, cabac, 1, 2, 0};
+    std::vector<uint8_t> au;
+    append_nal(au, make_sps(false, 0));
+    append_nal(au, make_pps(cabac));
+    append_nal(au, make_slice(idr0, true));
+    append_nal(au, make_slice(idr1, true));
+    auto out = rw.process(au);
+    REQUIRE(out.has_value());
+    CHECK(rw.poc2_active());
+    auto n = split_annexb(*out);
+    REQUIRE(n.size() == 4);
+    auto body = [&](size_t i) {
+        auto& x = n[i];
+        return std::vector<uint8_t>(out->begin() + long(x.header), out->begin() + long(x.offset + x.size));
+    };
+    auto sps = parse_sps(body(0));
+    REQUIRE(sps.has_value());
+    CHECK_EQ(sps->poc_type, 2u);
+    CHECK(sps->bitstream_restriction);
+    CHECK_EQ(sps->width, 1920u);
+    // expected = slices written directly without POC fields
+    CHECK(body(2) == make_slice(idr0, false));
+    CHECK(body(3) == make_slice(idr1, false));
+
+    std::vector<uint8_t> au2;
+    append_nal(au2, make_slice(p0, true));
+    auto out2 = rw.process(au2);
+    REQUIRE(out2.has_value());
+    auto n2 = split_annexb(*out2);
+    REQUIRE(n2.size() == 1);
+    std::vector<uint8_t> b2(out2->begin() + long(n2[0].header), out2->end());
+    CHECK(b2 == make_slice(p0, false));
+}
+
+TEST("h264: POC type 0 -> 2 rewrite, CAVLC") { check_poc2(false); }
+TEST("h264: POC type 0 -> 2 rewrite, CABAC") { check_poc2(true); }
+
+TEST("h264: POC rewrite off keeps slices, bails out on non-reference slice") {
+    LowLatencyRewriter off(false);
+    std::vector<uint8_t> au;
+    append_nal(au, make_sps(false, 0));
+    append_nal(au, make_pps(true));
+    append_nal(au, make_slice({true, true, 0, 0, 0}, true));
+    auto o = off.process(au);
+    REQUIRE(o.has_value());
+    auto n = split_annexb(*o);
+    REQUIRE(n.size() == 3);
+    CHECK_EQ(parse_sps(std::span<const uint8_t>(*o).subspan(n[0].header, n[0].size - 4))->poc_type, 0u);
+    CHECK(std::vector<uint8_t>(o->begin() + long(n[2].header), o->end()) == make_slice({true, true, 0, 0, 0}, true));
+
+    LowLatencyRewriter on(true);
+    REQUIRE(on.process(au).has_value());
+    auto nonref = make_slice({false, true, 1, 2, 0}, true);
+    nonref[0] = 0x01;  // nal_ref_idc = 0
+    std::vector<uint8_t> au2;
+    append_nal(au2, nonref);
+    CHECK(!on.process(au2).has_value());
+    CHECK(!on.poc2_active());
+}

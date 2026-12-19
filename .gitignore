@@ -15,6 +15,7 @@
 !/dist/*.apk
 # Installer inputs copied from Android Platform Tools
 /installer/adb/
+/installer/drivers/
 # Python
 __pycache__/
 *.pyc

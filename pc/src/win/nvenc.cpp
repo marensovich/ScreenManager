@@ -1,7 +1,9 @@
 #include "nvenc.h"
 
+#include <d3dcompiler.h>
 #include <ffnvcodec/nvEncodeAPI.h>
 
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 
@@ -84,6 +86,127 @@ bool NvEncoder::runtime_available(std::string* why) {
 
 NvEncoder::~NvEncoder() { shutdown(); }
 
+namespace {
+const char kNv12Shader[] = R"(
+Texture2D<float4> src : register(t0);
+SamplerState lin : register(s0);
+float4 vs(uint id : SV_VertexID) : SV_Position {  // one triangle covering the target
+    float2 t = float2((id << 1) & 2, id & 2);
+    return float4(t * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+static const float3 kY = float3(0.2126, 0.7152, 0.0722);  // BT.709, as signalled in the VUI
+float ps_y(float4 pos : SV_Position) : SV_Target {
+    float3 c = src.Load(int3(pos.xy, 0)).rgb;
+    return dot(c, kY) * (219.0 / 255.0) + 16.0 / 255.0;
+}
+float2 ps_uv(float4 pos : SV_Position) : SV_Target {
+    float w, h;
+    src.GetDimensions(w, h);
+    float3 c = src.SampleLevel(lin, pos.xy * 2.0 / float2(w, h), 0).rgb;  // bilinear at the 2x2 centre = average
+    float y = dot(c, kY);
+    return float2((c.b - y) / 1.8556, (c.r - y) / 1.5748) * (224.0 / 255.0) + 128.0 / 255.0;
+}
+)";
+
+ComPtr<ID3DBlob> compile_nv12(const char* entry, const char* target) {
+    ComPtr<ID3DBlob> code, err;
+    if (FAILED(D3DCompile(kNv12Shader, sizeof kNv12Shader - 1, "nv12", nullptr, nullptr, entry, target,
+                          D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err))) {
+        TD_LOGE("NV12 shader %s: %s", entry, err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
+        return nullptr;
+    }
+    return code;
+}
+}  // namespace
+
+struct NvEncoder::Nv12 {
+    ComPtr<ID3D11DeviceContext> ctx;
+    ComPtr<ID3D11Texture2D> tex;
+    ComPtr<ID3D11ShaderResourceView> src;
+    ComPtr<ID3D11RenderTargetView> rtv_y, rtv_uv;
+    ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11PixelShader> ps_y, ps_uv;
+    ComPtr<ID3D11SamplerState> lin;
+    ComPtr<ID3D11RasterizerState> raster;
+    uint32_t w = 0, h = 0;
+
+    bool init(ID3D11Device* dev, ID3D11Texture2D* bgra, uint32_t width, uint32_t height) {
+        w = width;
+        h = height;
+        UINT sup = 0;
+        if (FAILED(dev->CheckFormatSupport(DXGI_FORMAT_NV12, &sup)) || !(sup & D3D11_FORMAT_SUPPORT_RENDER_TARGET))
+            return false;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = w;
+        td.Height = h;
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_NV12;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_RENDER_TARGET;
+        if (FAILED(dev->CreateTexture2D(&td, nullptr, &tex))) return false;
+        D3D11_RENDER_TARGET_VIEW_DESC rd{};
+        rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+        rd.Format = DXGI_FORMAT_R8_UNORM;  // luma plane
+        if (FAILED(dev->CreateRenderTargetView(tex.Get(), &rd, &rtv_y))) return false;
+        rd.Format = DXGI_FORMAT_R8G8_UNORM;  // interleaved chroma plane, half size
+        if (FAILED(dev->CreateRenderTargetView(tex.Get(), &rd, &rtv_uv))) return false;
+        if (FAILED(dev->CreateShaderResourceView(bgra, nullptr, &src))) return false;
+        auto vsb = compile_nv12("vs", "vs_4_0"), py = compile_nv12("ps_y", "ps_4_0"), puv = compile_nv12("ps_uv", "ps_4_0");
+        if (!vsb || !py || !puv) return false;
+        if (FAILED(dev->CreateVertexShader(vsb->GetBufferPointer(), vsb->GetBufferSize(), nullptr, &vs)) ||
+            FAILED(dev->CreatePixelShader(py->GetBufferPointer(), py->GetBufferSize(), nullptr, &ps_y)) ||
+            FAILED(dev->CreatePixelShader(puv->GetBufferPointer(), puv->GetBufferSize(), nullptr, &ps_uv)))
+            return false;
+        D3D11_SAMPLER_DESC sd{};
+        sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        sd.MaxLOD = D3D11_FLOAT32_MAX;
+        if (FAILED(dev->CreateSamplerState(&sd, &lin))) return false;
+        D3D11_RASTERIZER_DESC rs{};
+        rs.FillMode = D3D11_FILL_SOLID;
+        rs.CullMode = D3D11_CULL_NONE;
+        rs.DepthClipEnable = TRUE;
+        if (FAILED(dev->CreateRasterizerState(&rs, &raster))) return false;
+        dev->GetImmediateContext(&ctx);
+        return true;
+    }
+
+    void run() {
+        auto* c = ctx.Get();
+        float bf[4] = {};
+        c->OMSetBlendState(nullptr, bf, 0xffffffff);
+        c->RSSetState(raster.Get());
+        c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        c->IASetInputLayout(nullptr);
+        c->VSSetShader(vs.Get(), nullptr, 0);
+        c->PSSetShaderResources(0, 1, src.GetAddressOf());
+        c->PSSetSamplers(0, 1, lin.GetAddressOf());
+        D3D11_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
+        c->RSSetViewports(1, &vp);
+        c->OMSetRenderTargets(1, rtv_y.GetAddressOf(), nullptr);
+        c->PSSetShader(ps_y.Get(), nullptr, 0);
+        c->Draw(3, 0);
+        vp.Width = float(w / 2);
+        vp.Height = float(h / 2);
+        c->RSSetViewports(1, &vp);
+        c->OMSetRenderTargets(1, rtv_uv.GetAddressOf(), nullptr);
+        c->PSSetShader(ps_uv.Get(), nullptr, 0);
+        c->Draw(3, 0);
+        // unbind: the BGRA texture is written by copies next frame
+        ID3D11RenderTargetView* no_rtv = nullptr;
+        ID3D11ShaderResourceView* no_srv = nullptr;
+        c->OMSetRenderTargets(1, &no_rtv, nullptr);
+        c->PSSetShaderResources(0, 1, &no_srv);
+    }
+};
+
+bool NvEncoder::convert_to_nv12() {
+    if (!nv12_) return false;
+    nv12_->run();
+    return true;
+}
+
 bool NvEncoder::init(ID3D11Device* device, const EncoderParams& p, std::string* err) {
     shutdown();
     auto& a = api();
@@ -102,6 +225,10 @@ bool NvEncoder::init(ID3D11Device* device, const EncoderParams& p, std::string* 
     };
     device_ = device;
     params_ = p;
+    {
+        const char* no = std::getenv("TD_NO_POC2");
+        rewriter_ = h264::LowLatencyRewriter(p.poc_type2 && !(no && *no == '1'));
+    }
 
     NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS op{};
     op.version = NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER;
@@ -222,12 +349,22 @@ bool NvEncoder::init(ID3D11Device* device, const EncoderParams& p, std::string* 
     td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     td.SampleDesc.Count = 1;
     td.Usage = D3D11_USAGE_DEFAULT;
-    td.BindFlags = D3D11_BIND_RENDER_TARGET;  // render target: cursor compositor may draw onto it
+    // render target: cursor compositor may draw onto it; shader resource: NV12 conversion reads it
+    td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
     HRESULT hr = device->CreateTexture2D(&td, nullptr, &input_);
     if (FAILED(hr)) {
         if (err) *err = "CreateTexture2D " + hr_str(hr);
         shutdown();
         return false;
+    }
+    const wchar_t* nv12_env = _wgetenv(L"TD_NVENC_NV12");
+    if (nv12_env && *nv12_env == L'1' && p.width % 2 == 0 && p.height % 2 == 0) {
+        nv12_ = new Nv12;
+        if (!nv12_->init(device, input_.Get(), p.width, p.height)) {
+            TD_LOGW("NVENC: NV12 conversion unavailable, feeding ARGB");
+            delete nv12_;
+            nv12_ = nullptr;
+        }
     }
 
     NV_ENC_REGISTER_RESOURCE reg{};
@@ -235,8 +372,8 @@ bool NvEncoder::init(ID3D11Device* device, const EncoderParams& p, std::string* 
     reg.resourceType = NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX;
     reg.width = p.width;
     reg.height = p.height;
-    reg.resourceToRegister = input_.Get();
-    reg.bufferFormat = NV_ENC_BUFFER_FORMAT_ARGB;  // == DXGI B8G8R8A8 memory layout
+    reg.resourceToRegister = nv12_ ? static_cast<ID3D11Resource*>(nv12_->tex.Get()) : input_.Get();
+    reg.bufferFormat = nv12_ ? NV_ENC_BUFFER_FORMAT_NV12 : NV_ENC_BUFFER_FORMAT_ARGB;  // ARGB == DXGI B8G8R8A8 layout
     reg.bufferUsage = NV_ENC_INPUT_IMAGE;
     st = a.fn.nvEncRegisterResource(encoder_, &reg);
     if (st != NV_ENC_SUCCESS) return fail("nvEncRegisterResource", st);
@@ -248,8 +385,9 @@ bool NvEncoder::init(ID3D11Device* device, const EncoderParams& p, std::string* 
     if (st != NV_ENC_SUCCESS) return fail("nvEncCreateBitstreamBuffer", st);
     bitstream_ = bb.bitstreamBuffer;
     frame_idx_ = 0;
-    TD_LOGI("NVENC: %s %ux%u@%u %u kbit/s P%u slices=%u intra_refresh=%d", p.codec == proto::Codec::HEVC ? "HEVC" : "H.264",
-            p.width, p.height, p.fps, p.bitrate_kbps, p.preset, p.slices, int(params_.intra_refresh));
+    TD_LOGI("NVENC: %s %ux%u@%u %u kbit/s P%u slices=%u intra_refresh=%d input=%s",
+            p.codec == proto::Codec::HEVC ? "HEVC" : "H.264", p.width, p.height, p.fps, p.bitrate_kbps, p.preset, p.slices,
+            int(params_.intra_refresh), nv12_ ? "NV12" : "ARGB");
     return true;
 }
 
@@ -263,6 +401,8 @@ void NvEncoder::shutdown() {
     encoder_ = nullptr;
     bitstream_ = nullptr;
     registered_ = nullptr;
+    delete nv12_;
+    nv12_ = nullptr;
     input_.Reset();
     device_.Reset();
     delete impl_;
@@ -272,6 +412,7 @@ void NvEncoder::shutdown() {
 bool NvEncoder::encode(bool force_idr, Output& out) {
     if (!encoder_) return false;
     auto& a = api();
+    convert_to_nv12();
     NV_ENC_MAP_INPUT_RESOURCE map{};
     map.version = NV_ENC_MAP_INPUT_RESOURCE_VER;
     map.registeredResource = registered_;
@@ -302,8 +443,17 @@ bool NvEncoder::encode(bool force_idr, Output& out) {
             auto* p = static_cast<const uint8_t*>(lb.bitstreamBufferPtr);
             out.idr = lb.pictureType == NV_ENC_PIC_TYPE_IDR || lb.pictureType == NV_ENC_PIC_TYPE_I;
             out.frame_idx = frame_idx_;
-            if (out.idr && params_.codec == proto::Codec::H264) {
-                out.data = h264::patch_annexb_sps(std::span<const uint8_t>(p, lb.bitstreamSizeInBytes));
+            if (keep_raw_) out.raw.assign(p, p + lb.bitstreamSizeInBytes);
+            if (params_.codec == proto::Codec::H264) {
+                // every AU goes through the rewriter: with POC type 2 the slice headers change too
+                bool was = rewriter_.poc2_active();
+                auto r = rewriter_.process(std::span<const uint8_t>(p, lb.bitstreamSizeInBytes));
+                if (r) {
+                    out.data = std::move(*r);
+                } else {
+                    ok = false;
+                    if (was) TD_LOGW("H.264: slice not convertible to POC type 2; POC rewrite off, restarting at IDR");
+                }
             } else {
                 out.data.assign(p, p + lb.bitstreamSizeInBytes);
             }
@@ -332,7 +482,10 @@ std::vector<uint8_t> NvEncoder::sequence_header() {
     sp.outSPSPPSPayloadSize = &size;
     if (a.fn.nvEncGetSequenceParams(encoder_, &sp) != NV_ENC_SUCCESS) return {};
     buf.resize(size);
-    if (params_.codec == proto::Codec::H264) return h264::patch_annexb_sps(buf);
+    if (params_.codec == proto::Codec::H264) {
+        if (auto r = rewriter_.process(buf)) return std::move(*r);
+        return h264::patch_annexb_sps(buf);
+    }
     return buf;
 }
 

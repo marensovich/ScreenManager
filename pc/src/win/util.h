@@ -73,4 +73,14 @@ void boost_thread(const wchar_t* mmcss_task = L"Capture");
 // Windows sees the same EDID/monitor for the same tablet serial and restores its position.
 GUID guid_from_string(const std::string& s);
 
+struct MemInfo {
+    double ws_mb = 0;       // working set
+    double private_mb = 0;  // private commit
+    double peak_ws_mb = 0;
+};
+MemInfo process_memory();
+// Drops pages touched only during start-up (driver/NVENC initialisation, shader setup, adb install) from the
+// working set; pages in use come back on the next access.
+void trim_working_set();
+
 }  // namespace td::win

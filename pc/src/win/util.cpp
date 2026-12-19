@@ -1,6 +1,7 @@
 #include "util.h"
 
 #include <avrt.h>
+#include <psapi.h>
 #include <shlobj.h>
 
 #include <cstdio>
@@ -175,6 +176,23 @@ GUID guid_from_string(const std::string& s) {
     for (int i = 0; i < 8; ++i) g.Data4[i] = uint8_t(b >> (8 * i));
     g.Data4[0] = uint8_t((g.Data4[0] & 0x3f) | 0x80);
     return g;
+}
+
+MemInfo process_memory() {
+    PROCESS_MEMORY_COUNTERS_EX pmc{};
+    pmc.cb = sizeof pmc;
+    MemInfo m;
+    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc)) {
+        m.ws_mb = double(pmc.WorkingSetSize) / 1048576.0;
+        m.private_mb = double(pmc.PrivateUsage) / 1048576.0;
+        m.peak_ws_mb = double(pmc.PeakWorkingSetSize) / 1048576.0;
+    }
+    return m;
+}
+
+void trim_working_set() {
+    HeapCompact(GetProcessHeap(), 0);
+    SetProcessWorkingSetSize(GetCurrentProcess(), SIZE_T(-1), SIZE_T(-1));
 }
 
 }  // namespace td::win

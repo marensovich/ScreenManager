@@ -9,6 +9,7 @@
 #include "core/log.h"
 #include "debug_report.h"
 #include "latency_test_window.h"
+#include "nv_profile.h"
 #include "service.h"
 #include "settings_window.h"
 #include "util.h"
@@ -539,6 +540,16 @@ int App::run(HANDLE stop_event) {
     SetTimer(hwnd_, kTimerId, 200, nullptr);
     start_services();
     TD_LOGI("worker running (SYSTEM=%d)", running_as_system());
+    {
+        // Without "prefer maximum performance" NVENC runs at idle clocks: 7-10 ms per frame instead of ~2-3.
+        // The installer sets it; here only reported, so that `--nv-profile off` stays off.
+        std::string why;
+        auto st = nv_profile_state(&why);
+        if (st == NvProfileState::On) TD_LOGI("NVIDIA profile: prefer maximum performance");
+        else if (st == NvProfileState::Off)
+            TD_LOGW("NVIDIA profile: power management is adaptive, encoding is slower (tabdisplayd.exe --nv-profile on "
+                    "as administrator)%s%s", why.empty() ? "" : ": ", why.c_str());
+    }
 
     MSG m;
     for (;;) {

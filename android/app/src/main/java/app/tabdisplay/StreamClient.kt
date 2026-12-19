@@ -8,7 +8,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
-class StreamClient(private val hello: () -> Hello, private val ui: Ui) : Connection.Sink {
+class StreamClient(private val hello: () -> Hello, private val ui: Ui, private val hints: PerfHints? = null) :
+    Connection.Sink {
     /** All callbacks run on the main thread. */
     interface Ui {
         fun onState(state: State, detail: String)
@@ -27,7 +28,8 @@ class StreamClient(private val hello: () -> Hello, private val ui: Ui) : Connect
     private val main = Handler(Looper.getMainLooper())
     val stats = StreamStats()
     val clock = ClockSync()
-    val decoder = VideoDecoder(stats, clock, onNeedIdr = { requestIdr() }, onFirstFrame = { main.post { ui.onFirstFrame() } })
+    val decoder = VideoDecoder(stats, clock, onNeedIdr = { requestIdr() }, onFirstFrame = { main.post { ui.onFirstFrame() } },
+        hints = hints)
     private val tester = DecodeTester { send(it) }
 
     @Volatile private var conn: Connection? = null
@@ -75,6 +77,7 @@ class StreamClient(private val hello: () -> Hello, private val ui: Ui) : Connect
         stop(Proto.BYE_APP_CLOSED)
         tester.stop()
         decoder.quit()
+        hints?.close()
     }
 
     fun send(msg: ByteArray) = conn?.send(msg) ?: false

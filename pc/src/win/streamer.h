@@ -91,7 +91,8 @@ private:
     DesktopCapture cap_;
     NvEncoder enc_;
     CursorCompositor compositor_;
-    ComPtr<ID3D11Texture2D> staging_;  // clean copy of the last captured image
+    ComPtr<ID3D11Texture2D> staging_;
+    uint32_t stats_log_n_ = 0;  // clean copy of the last captured image
     EncoderParams actual_;
     std::vector<uint8_t> seq_header_;
     mutable std::mutex seq_mu_;

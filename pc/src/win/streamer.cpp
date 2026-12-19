@@ -127,7 +127,11 @@ void Streamer::run(GpuContext gpu, StreamParams p) {
             gpu.context->ClearRenderTargetView(v.Get(), black);
         }
     }
-    bool have_staging = false;
+    // The captured image goes straight into the encoder's input (one copy per frame). staging_ keeps a clean copy
+    // only while the cursor is baked into the video: re-encoding for a cursor move then needs the image without
+    // the old cursor. Two full-frame copies per frame were ~9% of the 3D engine on an RTX 3070 at 1920x1200@60.
+    bool enc_clean = false;     // enc_.input() holds the last captured image without a cursor drawn on it
+    bool staging_valid = false; // staging_ holds it
     if (p.cursor != CursorMode::Local) compositor_.init(gpu.device.Get());
 
     // TD_SYNTHETIC=1: diagnostic source instead of the desktop (moving bars at the refresh rate). Lets the whole
@@ -152,12 +156,24 @@ void Streamer::run(GpuContext gpu, StreamParams p) {
     }
 
     const uint64_t interval_ns = 1'000'000'000ull / std::max<uint32_t>(p.refresh_hz, 1);
+    // Cap the encode rate at the profile's fps: the profile may ask for fewer frames than the monitor runs at
+    // (1920x1200@30 on a 60 Hz monitor), and DWM updates an IddCx monitor faster than its declared rate anyway
+    // (SudoVDA 60 Hz next to a 144 Hz main display: up to ~140 captures/s, all of them encoded and sent while the
+    // tablet shows 60). Fixed schedule: a frame is due every period from the previous due time, not from the
+    // last encode, so captures at 144 Hz still give 60 encodes/s; a capture up to a quarter period early counts.
+    const uint64_t enc_period_ns = p.enc.fps ? 1'000'000'000ull / p.enc.fps : 0;
+    uint64_t enc_due_ns = 0;
     bool dirty = true;  // first frame
     force_idr_ = true;
     bool last_baked = false;
     uint64_t last_capture_ns = now_ns();
     uint64_t defer_until = 0;
     uint64_t last_encoded_capture = 0;
+    // ТЗ: RAM <= 40 MB. ~60 MB of the working set at this point are pages touched only while the NVIDIA driver,
+    // D3D11 and NVENC initialised; drop them once the stream runs (measured: 66 MB -> 6-8 MB steady state,
+    // encode time unchanged). TD_NO_TRIM=1 disables it.
+    uint64_t trim_at = 0;
+    if (const wchar_t* e = _wgetenv(L"TD_NO_TRIM"); !(e && *e == L'1')) trim_at = now_ns() + 2'000'000'000ull;
     win_start_ns_ = now_ns();
     D3D11_BOX box{0, 0, 0, actual_.width, actual_.height, 1};
     int lost_ms = 0;
@@ -202,6 +218,29 @@ void Streamer::run(GpuContext gpu, StreamParams p) {
                 syn_ctx->ClearView(syn_rtv.Get(), (syn_n >> (7 - b)) & 1 ? on : off, &blk, 1);
             }
             ++syn_n;
+            // synthetic cursor (for local-cursor checks on the tablet): a 24x24 arrow circling the centre
+            if (syn_n == 1 && p.cursor != CursorMode::Video) {
+                proto::CursorShape cs;
+                cs.width = cs.height = 24;
+                cs.rgba.assign(24 * 24 * 4, 0);
+                for (int yy = 0; yy < 24; ++yy)
+                    for (int xx = 0; xx <= yy && xx < 16; ++xx) {
+                        uint8_t* px = &cs.rgba[size_t(yy * 24 + xx) * 4];
+                        bool edge = xx == 0 || xx == yy || xx == 15 || yy == 23;
+                        px[0] = px[1] = px[2] = edge ? 0 : 255;
+                        px[3] = 255;
+                    }
+                conn_.send_control(proto::encode(cs));
+            }
+            {
+                double a = double(syn_n) * 0.05;
+                proto::CursorPos cp;
+                cp.x = int16_t(W / 2 + float(std::cos(a)) * H / 3);
+                cp.y = int16_t(H / 2 + float(std::sin(a)) * H / 3);
+                cp.visible = 1;
+                cursor_ = cp;
+                if (p.cursor != CursorMode::Video) conn_.send_control(proto::encode(cp));
+            }
             r = DesktopCapture::Result::Timeout;
             last_capture_ns = t;
             dirty = true;
@@ -210,6 +249,12 @@ void Streamer::run(GpuContext gpu, StreamParams p) {
             t = now_ns();
         }
         roll_stats(t);
+        if (trim_at && t >= trim_at) {
+            trim_at = 0;
+            double before = process_memory().ws_mb;
+            trim_working_set();
+            TD_LOGI("memory: working set trimmed after start-up, %.1f MB -> %.1f MB", before, process_memory().ws_mb);
+        }
 
         if (r == DesktopCapture::Result::AccessLost || r == DesktopCapture::Result::Error) {
             // Desktop switch (lock screen / UAC), mode change, or the monitor went away.
@@ -251,14 +296,18 @@ void Streamer::run(GpuContext gpu, StreamParams p) {
                 np.visible = info.cursor.visible;
             }
             np.buttons = buttons;
+            if (np.visible != cursor_.visible || np.buttons != cursor_.buttons)
+                TD_LOGD("cursor: visible %d buttons %d at %d,%d", np.visible, np.buttons, np.x, np.y);
             if (np.x != cursor_.x || np.y != cursor_.y || np.visible != cursor_.visible || np.buttons != cursor_.buttons) {
                 cursor_ = np;
                 conn_.send_control(proto::encode(cursor_));
                 cursor_changed = true;
             }
             if (info.image_updated && cap_.texture()) {
-                gpu.context->CopyResource(staging_.Get(), cap_.texture());
-                have_staging = true;
+                // NVENC encodes synchronously in this thread, so its input is free here
+                gpu.context->CopySubresourceRegion(enc_.input(), 0, 0, 0, 0, cap_.texture(), 0, &box);
+                enc_clean = true;
+                staging_valid = false;
                 last_capture_ns = t;
                 dirty = true;
             }
@@ -288,9 +337,30 @@ void Streamer::run(GpuContext gpu, StreamParams p) {
             if (defer_until && t < defer_until && t - last_capture_ns < interval_ns + 2'000'000) continue;
         }
         defer_until = 0;
+        if (enc_period_ns && !force_idr_) {
+            // Too early: skip this image (stays dirty). Once due, the next capture is encoded as soon as it
+            // arrives; the skipped image is sent only if nothing newer comes within one refresh, so the last change
+            // of a burst still reaches the tablet. Encoding the skipped image the moment it falls due would delay
+            // every frame instead (30 of 60 Hz: +13 ms each).
+            uint64_t now = now_ns();
+            if (now + enc_period_ns / 4 < enc_due_ns) continue;
+            if (last_capture_ns != t && now < enc_due_ns + interval_ns) continue;
+        }
+        if (enc_period_ns) enc_due_ns = std::max(enc_due_ns, now_ns() - enc_period_ns / 2) + enc_period_ns;
 
-        if (have_staging) gpu.context->CopySubresourceRegion(enc_.input(), 0, 0, 0, 0, staging_.Get(), 0, &box);
-        if (baked) compositor_.draw(gpu.context.Get(), enc_.input(), cursor_.x, cursor_.y);
+        if (baked) {
+            if (enc_clean && !staging_valid) {
+                gpu.context->CopySubresourceRegion(staging_.Get(), 0, 0, 0, 0, enc_.input(), 0, &box);
+                staging_valid = true;
+            } else if (!enc_clean && staging_valid) {
+                gpu.context->CopySubresourceRegion(enc_.input(), 0, 0, 0, 0, staging_.Get(), 0, &box);
+            }
+            compositor_.draw(gpu.context.Get(), enc_.input(), cursor_.x, cursor_.y);
+            enc_clean = false;
+        } else if (!enc_clean && staging_valid) {
+            gpu.context->CopySubresourceRegion(enc_.input(), 0, 0, 0, 0, staging_.Get(), 0, &box);
+            enc_clean = true;
+        }
         last_baked = baked;
         // re-encoding an already sent image (unpause, cursor baking): its latency starts now
         uint64_t cap_ns = last_capture_ns == last_encoded_capture ? t : last_capture_ns;
@@ -306,6 +376,7 @@ void Streamer::run(GpuContext gpu, StreamParams p) {
     cap_.shutdown();
     enc_.shutdown();
     running_ = false;
+    if (trim_at == 0) trim_working_set();  // the driver frees the NVENC session; give its pages back too
 }
 
 void Streamer::encode_and_send(const GpuContext&, uint64_t capture_ns, bool baked) {
@@ -355,6 +426,8 @@ void Streamer::roll_stats(uint64_t now) {
         stats_.fps = win_frames_ / sec;
         stats_.kbps = double(win_bytes_) * 8 / 1000 / sec;
         stats_.encode_avg_ms = win_frames_ ? win_encode_ms_ / win_frames_ : 0;
+        if (win_frames_ && ++stats_log_n_ % 5 == 0)
+            TD_LOGD("stats: %.1f fps, capture->sent %.1f ms, %.0f kbit/s", stats_.fps, stats_.encode_avg_ms, stats_.kbps);
         stats_.skipped_backpressure = win_skipped_;
         stats_.frames += win_frames_;
         win_start_ns_ = now;
