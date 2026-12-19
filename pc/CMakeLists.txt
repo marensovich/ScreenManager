@@ -1,0 +1,110 @@
+cmake_minimum_required(VERSION 3.24)
+project(TabDisplay VERSION 1.0.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(TD_BUILD_TESTS "Build unit tests" ON)
+option(TD_BUILD_APP "Build the Windows service (needs Windows SDK + NVENC headers)" ${WIN32})
+set(TD_NVCODEC_TAG "n12.1.14.1" CACHE STRING "FFmpeg/nv-codec-headers tag providing nvEncodeAPI.h")
+set(TD_NVCODEC_DIR "" CACHE PATH "Directory containing ffnvcodec/nvEncodeAPI.h (skips download)")
+
+if(MSVC)
+    add_compile_options(/W4 /permissive- /utf-8 /Zc:__cplusplus /MP)
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+    # Small static binary: no VC runtime DLL dependency for the service
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+else()
+    add_compile_options(-Wall -Wextra)
+endif()
+
+# ------------------------------------------------------------------ core (platform independent)
+add_library(td_core STATIC
+    src/core/protocol.cpp
+    src/core/profile.cpp
+    src/core/toml.cpp
+    src/core/config.cpp
+    src/core/h264.cpp
+    src/core/adb_proto.cpp
+    src/core/log.cpp
+)
+target_include_directories(td_core PUBLIC src)
+
+# ------------------------------------------------------------------ tests
+if(TD_BUILD_TESTS)
+    add_executable(td_tests
+        tests/test_main.cpp
+        tests/test_protocol.cpp
+        tests/test_core.cpp
+        tests/test_h264.cpp
+    )
+    target_link_libraries(td_tests PRIVATE td_core)
+    target_include_directories(td_tests PRIVATE tests)
+    set(TD_VECTORS "${CMAKE_CURRENT_SOURCE_DIR}/../protocol/testvectors/vectors.txt")
+    target_compile_definitions(td_tests PRIVATE TD_VECTORS_FILE="${TD_VECTORS}")
+    enable_testing()
+    add_test(NAME td_tests COMMAND td_tests)
+    add_custom_target(vectors
+        COMMAND td_tests --write-vectors "${TD_VECTORS}"
+        DEPENDS td_tests
+        COMMENT "Regenerating protocol golden vectors")
+endif()
+
+# ------------------------------------------------------------------ Windows service
+if(TD_BUILD_APP)
+    enable_language(RC)
+    if(TD_NVCODEC_DIR)
+        set(NVCODEC_INCLUDE "${TD_NVCODEC_DIR}")
+    else()
+        include(FetchContent)
+        FetchContent_Declare(nvcodec
+            URL https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/${TD_NVCODEC_TAG}.tar.gz
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+        FetchContent_MakeAvailable(nvcodec)
+        set(NVCODEC_INCLUDE "${nvcodec_SOURCE_DIR}/include")
+    endif()
+
+    # Everything except the entry point lives in a static lib so the console self-test tool can reuse it.
+    set(TD_WIN_SOURCES
+        src/win/util.cpp
+        src/win/vdisplay.cpp
+        src/win/capture.cpp
+        src/win/nvenc.cpp
+        src/win/selftest.cpp
+        src/win/adb_client.cpp
+        src/win/device_manager.cpp
+        src/win/cursor_compositor.cpp
+        src/win/transport.cpp
+        src/win/streamer.cpp
+        src/win/session.cpp
+        src/win/test_scene.cpp
+        src/win/usb_speed.cpp
+        src/win/system_events.cpp
+        src/win/tray.cpp
+        src/win/settings_window.cpp
+        src/win/latency_test_window.cpp
+        src/win/service.cpp
+        src/win/app.cpp
+        src/win/debug_report.cpp
+    )
+    add_library(td_win STATIC ${TD_WIN_SOURCES})
+    target_include_directories(td_win PUBLIC src "${NVCODEC_INCLUDE}")
+    target_link_libraries(td_win PUBLIC td_core
+        d3d11 dxgi d3dcompiler ws2_32 setupapi cfgmgr32 wtsapi32 userenv shell32 comctl32 advapi32 powrprof shlwapi avrt dwmapi)
+    target_compile_definitions(td_win PUBLIC TD_VERSION="${PROJECT_VERSION}")
+
+    # Console tool: stage-1 check (capture -> NVENC) without a tablet.
+    add_executable(td_selftest src/win/selftest_main.cpp)
+    target_link_libraries(td_selftest PRIVATE td_win)
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/win/main.cpp")
+        add_executable(tabdisplayd WIN32 src/win/main.cpp res/tabdisplayd.rc)
+        target_link_libraries(tabdisplayd PRIVATE td_win)
+        if(MSVC)
+            target_link_options(tabdisplayd PRIVATE /MANIFEST:NO)
+        endif()
+        install(TARGETS tabdisplayd RUNTIME DESTINATION .)
+    endif()
+    install(TARGETS td_selftest RUNTIME DESTINATION .)
+endif()

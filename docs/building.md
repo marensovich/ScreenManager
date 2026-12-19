@@ -1,0 +1,78 @@
+# Сборка
+
+## ПК (`pc/`)
+
+Нужны Visual Studio 2022 (Desktop C++, Windows SDK), CMake 3.24+ и Ninja (входят в VS).
+Заголовки NVENC (`nv-codec-headers`) CMake скачивает сам через FetchContent. NVIDIA Video Codec SDK
+и CUDA не нужны: `nvEncodeAPI64.dll` поставляется с драйвером и загружается во время работы.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build-pc.ps1 -Test
+```
+
+Скрипт поднимает окружение VS (vcvars64) и выполняет `cmake --preset` и `cmake --build`. С `-Test` он затем запускает
+`td_tests`, а `-Preset debug` собирает отладочную версию. Результат складывается в `pc/build/<preset>/`:
+
+| Файл | Что |
+|------|-----|
+| `tabdisplayd.exe` | служба / программа |
+| `td_tests.exe` | юнит-тесты ядра: протокол (по общим векторам), H.264 (разбор и патч SPS), профили, TOML, config, логи |
+| `td_selftest.exe` | проверка захвата и NVENC без планшета: пишет `.h264`, печатает время кодирования |
+| `tabdisplay.apk` | кладётся сюда скриптом сборки Android; служба ставит APK из своей папки |
+
+Пресет `core-only` собирает только ядро и тесты, без Windows-части (для проверки на других компиляторах).
+
+## Android (`android/`)
+
+Нужны JDK 17+ (проверено на 21) и Android SDK (platform 36, build-tools). Путь к SDK задаётся в `android/local.properties`
+(`sdk.dir=...`) или переменной `ANDROID_HOME`.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build-android.ps1
+```
+
+Скрипт запускает `gradlew testDebugUnitTest assembleRelease` и копирует APK в `pc/build/release` и `pc/build/debug`.
+`-SkipTests` пропускает юнит-тесты.
+
+Release-сборка минифицирована (R8) и подписана **debug-ключом**: этого достаточно для установки через adb.
+Для публикации подставьте свой ключ в `signingConfigs` в `android/app/build.gradle.kts`.
+
+Версии: AGP 8.13, Kotlin 2.2, Gradle 9.2 (wrapper), compileSdk 36, targetSdk 35, minSdk 30. Зависимостей, кроме
+junit для тестов, нет.
+
+### «Unable to establish loopback connection»
+
+JDK создаёт служебный AF_UNIX-сокет в `%TEMP%`. Если `%TEMP%` перенаправлен или виртуализирован (контейнеры
+упакованных приложений, песочницы), Gradle падает с этой ошибкой. `build-android.ps1` направляет сокет в `android/.gradle/jtmp`:
+
+```powershell
+$env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=D:\path\to\android\.gradle\jtmp"
+```
+
+## Проверка без планшета
+
+**Имитатор планшета.** `tools/fake_tablet.py` (Python 3.10+, для теста декодера нужен `pip install av`) подключается
+к службе как планшет: HELLO, тесты, приём CONFIG и VIDEO, декодирование, STATS, VSYNC, PING. Без adb:
+
+```powershell
+python tools\fake_tablet.py --seconds 20 --png frame.png
+```
+
+**Эмулятор Android.** Служба видит эмулятор как обычное устройство: ставит APK, делает reverse и запускает приложение.
+Эмулятор декодирует программно (`c2.goldfish.h264.decoder`), поэтому время декодирования там не показательно.
+
+**Переменные окружения для отладки:**
+
+| Переменная | Действие |
+|------------|----------|
+| `TD_DATA_DIR` | папка данных вместо `%ProgramData%\TabDisplay` |
+| `TD_IGNORE_LOCK=1` | не гасить планшет при заблокированном ПК или выключенном дисплее |
+| `TD_SYNTHETIC=1` | транслировать тестовую картинку (движущаяся полоса + счётчик кадров) вместо рабочего стола; помогает, когда DWM не выдаёт кадры (дисплей выключен, ПК заблокирован, нет монитора) |
+
+Пример отладочного `config.toml` (в папке `TD_DATA_DIR`):
+
+```toml
+[pc]
+vdisplay = "none"
+log_level = "debug"
+```

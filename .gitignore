@@ -1,0 +1,20 @@
+# PC
+/pc/build/
+/pc/out/
+/dist/
+*.user
+.vs/
+# Android
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/.idea/
+/android/.kotlin/
+*.apk
+!/dist/*.apk
+# Installer inputs copied from Android Platform Tools
+/installer/adb/
+# Python
+__pycache__/
+*.pyc
