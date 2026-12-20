@@ -1,118 +1,120 @@
-# Установка и первое подключение
+# Installation and first connection
 
-## Что нужно
+**English** | [Русский](ru/setup.md)
 
-- Windows 10 2004+ или Windows 11, x64.
-- Видеокарта NVIDIA с NVENC, драйвер 531+ (NVENC API 12.1).
-- Планшет на Android 11+ (minSdk 30) с включённой «Отладкой по USB».
+## Requirements
 
-Всё остальное ставит установщик: драйвер виртуального монитора, adb, службу, профиль NVIDIA.
-Приложение на планшет ставит сама служба через ADB при первом подключении.
+- Windows 10 2004+ or Windows 11, x64.
+- NVIDIA GPU with NVENC, driver 531+ (NVENC API 12.1).
+- Android 11+ tablet (minSdk 30) with USB debugging enabled.
 
-## Установка
+The installer sets up everything else: the virtual display driver, adb, the service and the NVIDIA profile.
+The service installs the tablet app over ADB on the first connection.
 
-Запустите `ScreenManager-1.0.0-setup.exe` (нужны права администратора). В мастере одна настройка — «Запускать
-ScreenManager вместе с Windows»:
+## Installation
 
-- **включено** (по умолчанию): служба стартует с системой и сама подхватывает планшет, как только его подключили;
-- **выключено**: служба запускается из ярлыка «ScreenManager» в меню «Пуск» (права администратора для этого
-  не нужны) и работает до перезагрузки.
+Run `ScreenManager-1.0.0-setup.exe` (administrator rights needed). The wizard has one option, "Start ScreenManager
+with Windows":
 
-Потом это меняется в окне ScreenManager → «Настройки». Повторный запуск ярлыка, когда служба уже работает,
-просто открывает окно.
+- **on** (default): the service starts with the system and picks the tablet up as soon as it is connected;
+- **off**: the service is started from the "ScreenManager" Start menu shortcut (no administrator rights needed)
+  and runs until reboot.
 
-Что делает установщик:
+You can change this later in the ScreenManager window → Settings. Launching the shortcut while the service is already
+running just opens the window.
 
-1. Копирует `ScreenManager.exe`, `ScreenManager.apk`, adb (`adb.exe`, `AdbWinApi.dll`, `AdbWinUsbApi.dll`)
-   и пакет драйвера в `%ProgramFiles%\ScreenManager`.
-2. Добавляет сертификат драйвера `sudovda.cer` («ScreenManager Driver Signing») в «Доверенные корневые центры»
-   и «Доверенные издатели» ПК и ставит драйвер виртуального монитора SudoVDA.
-3. Включает профиль драйвера NVIDIA (см. ниже).
-4. Регистрирует и запускает службу `ScreenManager`. Служба работает от SYSTEM и запускает рабочий процесс
-   в консольной сессии пользователя (`ScreenManager.exe --worker`), поэтому захват работает и на экране блокировки,
-   и в окнах UAC.
+What the installer does:
 
-Драйвер для ADB по USB не нужен: Android 11+ сообщает Windows, что интерфейс отладки работает через WinUSB,
-и Windows подключает свой `winusb.inf` (проверено на Lenovo Tab P11 Pro).
+1. Copies `ScreenManager.exe`, `ScreenManager.apk`, adb (`adb.exe`, `AdbWinApi.dll`, `AdbWinUsbApi.dll`)
+   and the driver package to `%ProgramFiles%\ScreenManager`.
+2. Adds the driver certificate `sudovda.cer` ("ScreenManager Driver Signing") to the PC's Trusted Root Certification
+   Authorities and Trusted Publishers and installs the SudoVDA virtual display driver.
+3. Enables the NVIDIA driver profile (see below).
+4. Registers and starts the `ScreenManager` service. The service runs as SYSTEM and starts a worker process
+   in the user's console session (`ScreenManager.exe --worker`), so capture keeps working on the lock screen
+   and in UAC prompts.
 
-Тихая установка: `ScreenManager-1.0.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES [/MERGETASKS=!autostart]`.
-При обновлении настройки и результаты тестов сохраняются.
+No ADB USB driver is needed: Android 11+ tells Windows that its debugging interface uses WinUSB, and Windows
+binds its own `winusb.inf` (verified with a Lenovo Tab P11 Pro).
 
-**Удаление** («Приложения» Windows или `unins000.exe`) убирает службу, профиль NVIDIA, устройство виртуального
-монитора, сертификат драйвера, файлы и ярлыки. Настройки и логи в `%ProgramData%\ScreenManager` остаются.
+Silent install: `ScreenManager-1.0.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES [/MERGETASKS=!autostart]`.
+Upgrading keeps the settings and saved test results.
 
-## Драйвер виртуального монитора
+**Uninstalling** (Windows "Apps" or `unins000.exe`) removes the service, the NVIDIA profile, the virtual display
+device, the driver certificate, the files and the shortcuts. Settings and logs in `%ProgramData%\ScreenManager` stay.
 
-Служба создаёт и удаляет монитор через IOCTL драйвера SudoVDA (IddCx, https://github.com/SudoMaker/SudoVDA, MIT).
-Готовых сборок у проекта нет, поэтому ScreenManager собирает драйвер из исходников и подписывает собственным
-сертификатом (`tools\build-driver.ps1`, см. [building.md](building.md)). Windows загружает такой драйвер, только
-если сертификат добавлен в доверенные, это и делает установщик.
+## Virtual display driver
 
-Вручную, от администратора: `ScreenManager.exe --driver-install <путь>\SudoVDA.inf` (сертификат нужно добавить
-заранее). Команда создаёт устройство `root\sudomaker\sudovda` в классе Display и ставит на него драйвер.
-`--driver-status` проверяет, есть ли устройство (код 0 — есть, 2 — нет). `--driver-remove` удаляет устройство.
-Лог: `%ProgramData%\ScreenManager\logs\driver.log`.
+The service creates and removes the monitor through IOCTLs of the SudoVDA driver (IddCx,
+https://github.com/SudoMaker/SudoVDA, MIT). The project publishes no binaries, so ScreenManager builds the driver from
+source and signs it with its own certificate (`tools\build-driver.ps1`, see [building.md](building.md)). Windows
+loads such a driver only if the certificate is trusted, which is what the installer arranges.
 
-После установки в Диспетчере устройств, в разделе «Адаптеры дисплея», появится «SudoMaker Virtual Display Adapter».
+Manually, as administrator: `ScreenManager.exe --driver-install <path>\SudoVDA.inf` (add the certificate first).
+The command creates a `root\sudomaker\sudovda` device in the Display class and installs the driver on it.
+`--driver-status` checks whether the device exists (exit code 0 — yes, 2 — no). `--driver-remove` removes the device.
+Log: `%ProgramData%\ScreenManager\logs\driver.log`.
 
-### Профиль драйвера NVIDIA
+After installation Device Manager shows "SudoMaker Virtual Display Adapter" under "Display adapters".
 
-Установщик включает для `ScreenManager.exe` профиль драйвера NVIDIA «Режим управления
-электропитанием: предпочтителен режим максимальной производительности». Без него при одном стриме видеокарта
-остаётся на пониженных частотах, и NVENC кодирует кадр 7–10 мс вместо ~2,5 (RTX 3070, 1920×1200@60). Профиль
-действует только пока идёт стрим: без планшета видеокарта уходит в экономичный режим. Цена — около +25 Вт
-во время стрима (RTX 3070: 47 Вт против 21 Вт в простое).
+### NVIDIA driver profile
 
-Профиль называется «ScreenManager» и виден в Панели управления NVIDIA. Вручную, от администратора:
-`ScreenManager.exe --nv-profile on|off`; `--nv-profile status` возвращает код 0, если профиль включён, и 2, если нет.
-Удаление ScreenManager убирает профиль. Служба профиль не меняет, только пишет в лог предупреждение, если он
-выключен (например, после `--nv-profile off` или сброса настроек драйвера).
+The installer enables an NVIDIA driver profile for `ScreenManager.exe` with "Power management mode: Prefer maximum
+performance". Without it a single stream leaves the GPU at low clocks and NVENC takes 7–10 ms per frame instead
+of ~2.5 ms (RTX 3070, 1920×1200@60). The profile only matters while streaming: without a tablet the GPU drops to its
+power-saving state. The cost is about +25 W while streaming (RTX 3070: 47 W versus 21 W idle).
 
-Если установлен Apollo, не запускайте его стрим одновременно с ScreenManager: оба управляют одним драйвером
-(риск из ТЗ). Если Apollo установлен, при удалении ScreenManager устройство SudoVDA и сертификат остаются.
+The profile is called "ScreenManager" and is visible in the NVIDIA Control Panel. Manually, as administrator:
+`ScreenManager.exe --nv-profile on|off`; `--nv-profile status` returns 0 if the profile is on and 2 if not.
+Uninstalling removes the profile. The service never changes it; it only logs a warning when the profile is off
+(for example after `--nv-profile off` or a driver settings reset).
 
-Без драйвера служба всё равно работает: в логе будет `SudoVDA: driver not found`, а планшет покажет сообщение
-об ошибке. Для отладки можно транслировать существующий монитор вместо виртуального:
+If Apollo is installed, don't stream with it at the same time as ScreenManager: both control the same driver.
+With Apollo installed, uninstalling ScreenManager leaves the SudoVDA device and certificate in place.
+
+Without the driver the service still runs: the log says `SudoVDA: driver not found` and the tablet shows an error.
+For debugging you can stream an existing monitor instead of a virtual one:
 
 ```toml
 [pc]
-vdisplay = "none"      # не создавать монитор
-dev_output = ""        # "" — основной монитор, или \\.\DISPLAY2
+vdisplay = "none"      # don't create a monitor
+dev_output = ""        # "" — the primary monitor, or \\.\DISPLAY2
 ```
 
-## Без установщика
+## Without the installer
 
-Для разработки: `installer\install.ps1` (от администратора) копирует файлы из `pc\build\release` и ставит службу,
-`installer\uninstall.ps1` удаляет. Или просто запустите `pc\build\release\ScreenManager.exe`: без службы он работает
-как обычная программа со значком в трее (adb ищется рядом с exe, в PATH и в Android SDK).
+For development: `installer\install.ps1` (as administrator) copies the files from `pc\build\release` and installs
+the service; `installer\uninstall.ps1` removes it. Or just run `pc\build\release\ScreenManager.exe`: without the
+service it works as a regular program with a tray icon (adb is looked up next to the exe, in PATH and in the
+Android SDK).
 
-Ключи командной строки: `--install [--no-autostart]`, `--uninstall`, `--version`, `--driver-status`,
+Command line: `--install [--no-autostart]`, `--uninstall`, `--version`, `--driver-status`,
 `--driver-install <inf>`, `--driver-remove`, `--nv-profile on|off|status`,
-`--selftest [--seconds N] [--out file.h264] [--motion]`, `--quiet`. Без ключей открывает окно работающей копии,
-запускает службу, если она установлена, а иначе работает как обычная программа с трейем.
+`--selftest [--seconds N] [--out file.h264] [--motion]`, `--quiet`. Without arguments it opens the window of the
+running instance, starts the service if it is installed, and otherwise runs as a regular tray program.
 
-## Первое подключение
+## First connection
 
-1. На планшете: «Настройки → О планшете → Номер сборки» (7 касаний), затем «Для разработчиков → Отладка по USB».
-2. Подключите кабель. На планшете появится запрос «Разрешить отладку по USB?». Отметьте «Всегда разрешать» и нажмите «Разрешить».
-3. Дальше всё автоматически (обычно 5–10 с):
-   - служба видит устройство (`adb devices`), ставит или обновляет приложение, делает `adb reverse tcp:27183`
-     и запускает приложение;
-   - приложение подключается, служба тестирует кабель (3 блока по 16 МиБ, 200 пингов) и декодер (по 120 кадров
-     каждого профиля, который подходит по экрану и каналу);
-   - служба создаёт монитор в рекомендованном профиле, и в «Параметрах экрана» Windows появляется новый дисплей;
-     расположите его как нужно.
-4. При следующих подключениях выполняется только быстрая проверка (1 блок 16 МиБ). Полный тест повторяется,
-   только если результат отличается от сохранённого больше чем на 30 %.
+1. On the tablet: Settings → About tablet → Build number (tap 7 times), then Developer options → USB debugging.
+2. Connect the cable. The tablet asks "Allow USB debugging?". Tick "Always allow from this computer" and tap "Allow".
+3. The rest is automatic (usually 5–10 s):
+   - the service sees the device (`adb devices`), installs or updates the app, runs `adb reverse tcp:27183`
+     and starts the app;
+   - the app connects, and the service tests the cable (3 blocks of 16 MiB, 200 pings) and the decoder (120 frames
+     of every profile that fits the screen and the link);
+   - the service creates the monitor in the recommended profile, and a new display appears in Windows Display
+     settings; arrange it as you like.
+4. Later connections run only a quick check (one 16 MiB block). The full test is repeated only if the result differs
+   from the saved one by more than 30 %.
 
-Если кабель — USB 2.0, приложение предупредит об этом и предложит профиль ниже. Если планшет подключён
-к порту USB 1.1, приложение посоветует сменить порт.
+On a USB 2.0 link the app warns about it and suggests a lower profile. On a USB 1.1 port the app suggests switching
+ports.
 
-## Поведение
+## Behaviour
 
-- **Отключение кабеля или закрытие приложения:** служба ждёт переподключения 3 с (`reconnect_wait_ms`),
-  потом удаляет монитор. Окна Windows переносит на оставшиеся мониторы сама.
-- **Блокировка ПК:** на планшете чёрный экран с минимальной яркостью. Если планшет назначен основным монитором,
-  на нём показывается экран входа. С `lock = "black"` экран чёрный всегда.
-- **Экран планшета погас:** стрим останавливается (BYE «screen off»). Монитор удаляется через 3 с, а при включении
-  экрана создаётся снова.
+- **Cable unplugged or app closed:** the service waits 3 s for a reconnect (`reconnect_wait_ms`), then removes the
+  monitor. Windows moves the windows to the remaining monitors itself.
+- **PC locked:** the tablet shows a black screen at minimum brightness. If the tablet is the primary Windows monitor,
+  it shows the sign-in screen instead. With `lock = "black"` the screen is always black.
+- **Tablet screen turned off:** the stream stops (BYE "screen off"). The monitor is removed after 3 s and created
+  again when the screen comes back on.

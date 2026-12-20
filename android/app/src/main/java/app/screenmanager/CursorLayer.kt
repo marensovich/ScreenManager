@@ -1,4 +1,4 @@
-// Cursor as its own SurfaceFlinger layer (ТЗ: "курсор — отдельный слой SurfaceControl"): the video SurfaceView
+// Cursor as its own SurfaceFlinger layer: the video SurfaceView
 // stays a pure HWC overlay plane, and moving the cursor is a single Transaction.setPosition — no View layout,
 // no redraw, no GPU composition of the window.
 //

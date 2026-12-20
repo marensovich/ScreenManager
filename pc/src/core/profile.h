@@ -1,4 +1,4 @@
-// Stream profiles, cable/decoder test evaluation and profile recommendation (ТЗ: "Тест кабеля и подбор профиля").
+// Stream profiles, cable/decoder test evaluation and profile recommendation.
 #pragma once
 
 #include <cstdint>
@@ -51,7 +51,7 @@ enum class WarningKind { SlowCable, SlowDecoder, UnstableRtt, FullSpeedPort, Cab
 
 struct Warning {
     WarningKind kind;
-    std::string text;  // user-facing, Russian (ТЗ wording)
+    std::string text;  // user-facing, Russian
 };
 
 // Warnings for running `p` given the measured link. Empty == profile is fine.
@@ -64,7 +64,7 @@ std::optional<uint8_t> recommend(const LinkTest& t, uint16_t screen_w, uint16_t 
 // Profiles that should get a decode test: fit the screen and pass the cable thresholds.
 std::vector<uint8_t> decode_candidates(const LinkTest& t, uint16_t screen_w, uint16_t screen_h);
 
-// Runtime watchdog (ТЗ: "если 10 с подряд FPS ниже 55 или p95 декодирования выше 16 мс").
+// Runtime watchdog (10 s in a row of low FPS or slow decoding).
 // The decode threshold is 1.5 frame periods, not a flat 16 ms: the tablet measures decode time from the first
 // slice queued to the output buffer, i.e. latency, and a pipelined decoder keeps 60 FPS with p95 ~16-18 ms
 // (Snapdragon 730G at 1920x1200). Only a decoder slower than ~1.5 frames really falls behind.

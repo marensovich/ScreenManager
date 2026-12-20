@@ -23,7 +23,7 @@ std::string Profile::name() const {
 }
 
 const std::vector<Profile>& profiles() {
-    // ТЗ table "Пороги профилей"; link threshold = bitrate × 2.5
+    // Profile thresholds: link threshold = bitrate × 2.5
     static const std::vector<Profile> p = {
         {1, 2560, 1600, 60, 40000, 100.0, 5.0},
         {2, 1920, 1200, 60, 25000, 60.0, 5.0},

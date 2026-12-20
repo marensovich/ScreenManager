@@ -1,44 +1,59 @@
-# ScreenManager — планшет как USB-монитор для ПК
+<p align="center"><img src="assets/logo-1024.png" width="128" alt="ScreenManager logo"></p>
 
-Планшет на Android (целевой: Lenovo Tab P11 Pro) становится вторым монитором Windows по обычному USB-кабелю.
-ПК создаёт виртуальный монитор, захватывает его, кодирует в H.264 на NVENC и отправляет на планшет через `adb reverse`.
-Планшет декодирует видео аппаратно и показывает его с минимальной буферизацией. Курсор рисуется на планшете
-отдельным слоем, поэтому движется без задержки видео. Требования — в [ТЗ](ТЗ%20планшет%20как%20USB-монитор%20для%20ПК.md).
+# ScreenManager — an Android tablet as a USB monitor for Windows
 
-> **Состояние:** код написан полностью, обе части собираются, тесты проходят. Весь путь проверен на эмуляторе Android:
-> подключение → тесты → видео → статистика → отключение. На **реальном планшете и с драйвером виртуального монитора
-> не проверялось** — подробности в [docs/status.md](docs/status.md).
+**English** | [Русский](README.ru.md)
 
-## Как это работает
+ScreenManager turns an Android tablet into a second Windows monitor over an ordinary USB cable.
+The PC creates a virtual monitor, captures it, encodes it to H.264/HEVC with NVENC and sends it to the tablet through
+`adb reverse`. The tablet decodes the video in hardware and shows it with minimal buffering. The mouse cursor is drawn
+on the tablet as a separate layer, so it moves without waiting for the video.
+
+Developed and tested with a Lenovo Tab P11 Pro (Android 11) and an RTX 3070. See [docs/status.md](docs/status.md)
+for what has been verified and the measured numbers.
+
+## Install
+
+Download `ScreenManager-<version>-setup.exe` from [Releases](../../releases) and run it (administrator rights needed).
+It installs the virtual display driver, adb, the service and an NVIDIA driver profile, and asks whether to start
+ScreenManager with Windows. Then enable **USB debugging** on the tablet, connect the cable and allow debugging.
+The service installs the tablet app over ADB by itself, tests the cable and the decoder, and picks the recommended
+profile. Details: [docs/setup.md](docs/setup.md).
+
+Requirements:
+
+- Windows 10 2004+ or Windows 11, x64
+- NVIDIA GPU with NVENC, driver 531+
+- Android 11+ tablet
+
+## How it works
 
 ```
- Windows (служба ScreenManager)                                        Планшет (app.screenmanager)
+ Windows (ScreenManager service)                                      Tablet (app.screenmanager)
  ┌──────────────────────────────────────────────────────┐          ┌──────────────────────────────┐
- │ SudoVDA (IddCx) → виртуальный монитор 2560×1600       │          │ StreamActivity               │
- │ DXGI Desktop Duplication → D3D11 текстура            │   USB    │  SurfaceView ← MediaCodec    │
- │ NVENC H.264 (P1, ULL, CBR, 4 слайса, intra refresh)  │ ═══════▶ │  курсор — отдельный слой     │
+ │ SudoVDA (IddCx) → virtual monitor up to 2560×1600    │          │ StreamActivity               │
+ │ DXGI Desktop Duplication → D3D11 texture             │   USB    │  SurfaceView ← MediaCodec    │
+ │ NVENC H.264 (P1, ULL, CBR, 4 slices, intra refresh)  │ ═══════▶ │  cursor on its own layer     │
  │ TCP 127.0.0.1:27183 ← adb reverse                    │   adb    │  Choreographer → VSYNC       │
- │ курсор отдельно: CURSOR_SHAPE / CURSOR_POS           │ ◀═══════ │  STATS, PING                 │
- │ трей + окно, config.toml по серийнику планшета        │          │  панель настроек             │
+ │ cursor sent apart: CURSOR_SHAPE / CURSOR_POS         │ ◀═══════ │  STATS, PING                 │
+ │ tray + window, config.toml per tablet serial         │          │  settings panel              │
  └──────────────────────────────────────────────────────┘          └──────────────────────────────┘
 ```
 
-Подробнее: [docs/architecture.md](docs/architecture.md), протокол — [protocol/README.md](protocol/README.md).
+More: [docs/architecture.md](docs/architecture.md); wire protocol: [protocol/README.md](protocol/README.md).
 
-## Структура
+## Repository layout
 
-| Папка | Что внутри |
-|-------|-----------|
-| [pc/](pc/) | служба `ScreenManager.exe`: C++20, CMake. `src/core` — платформонезависимая логика (протокол, H.264, профили, TOML, логи); `src/win` — Windows (захват, NVENC, виртуальный монитор, adb, служба, трей, окно); `tests` — юнит-тесты |
-| [android/](android/) | приложение планшета: Kotlin, minSdk 30, без AndroidX |
-| [protocol/](protocol/) | спецификация протокола и общие тестовые векторы, по которым проверяются обе стороны |
-| [installer/](installer/) | установщик Inno Setup (`ScreenManager.iss`), картинки мастера; `install.ps1` / `uninstall.ps1` для разработки |
-| [tools/](tools/) | сборка (`build-pc.ps1`, `build-android.ps1`, `build-driver.ps1`, `build-installer.ps1`), иконки (`make-icons.py`) и `fake_tablet.py` — имитатор планшета для проверки ПК без устройства |
-| [docs/](docs/) | архитектура, сборка, установка, статус проверки |
+| Folder | Contents |
+|--------|----------|
+| [pc/](pc/) | `ScreenManager.exe`: C++20, CMake. `src/core` — platform-independent logic (protocol, H.264, profiles, TOML, logging); `src/win` — Windows (capture, NVENC, virtual monitor, adb, service, tray, window); `tests` — unit tests |
+| [android/](android/) | the tablet app: Kotlin, minSdk 30, no AndroidX |
+| [protocol/](protocol/) | protocol specification and the shared test vectors both sides are checked against |
+| [installer/](installer/) | Inno Setup script (`ScreenManager.iss`) and wizard images; `install.ps1` / `uninstall.ps1` for development |
+| [tools/](tools/) | build scripts (`build-pc.ps1`, `build-android.ps1`, `build-driver.ps1`, `build-installer.ps1`), icon generator (`make-icons.py`) and `fake_tablet.py`, a tablet simulator for testing the PC side without a device |
+| [docs/](docs/) | architecture, building, setup, verification status ([Russian versions](docs/ru/)) |
 
-## Быстрый старт
-
-Нужны: Windows 10 2004+ или 11, видеокарта NVIDIA (NVENC), Android Platform Tools, драйвер SudoVDA — см. [docs/setup.md](docs/setup.md).
+## Building
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\build-pc.ps1 -Test
@@ -47,38 +62,45 @@ powershell -ExecutionPolicy Bypass -File tools\build-pc.ps1 -Test
 powershell -ExecutionPolicy Bypass -File tools\build-android.ps1
 ```
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer\install.ps1
+powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1
 ```
 
-Последнюю команду запускайте от имени администратора. Затем на планшете включите «Отладку по USB», подключите кабель
-и подтвердите доступ к отладке. Служба сама установит приложение, запустит его, проверит кабель и декодер
-и включит рекомендованный профиль. Подробно о сборке — [docs/building.md](docs/building.md).
+The installer goes to `dist\`. The driver is built separately (`tools\build-driver.ps1`, needs the WDK); see
+[docs/building.md](docs/building.md). Without installing: `pc\build\release\ScreenManager.exe` runs as a regular
+program with a tray icon.
 
-Без установки службы: запустите `pc\build\release\ScreenManager.exe`. Он работает как обычная программа со значком в трее.
+## Controls
 
-## Управление
+**PC tray icon:** the ScreenManager window, rerun the cable and decoder test, restart the stream, recreate the monitor,
+record 10 s of the stream, latency test mode (a full-screen millisecond timer to photograph with a camera),
+debug report (a zip with PC and tablet logs and system info), logs folder.
 
-**ПК, значок в трее:** окно ScreenManager, повтор теста кабеля и декодера, перезапуск стрима, пересоздание монитора,
-запись потока на 10 с, тестовый режим (таймер миллисекунд для замера задержки камерой), отчёт для отладки (zip с логами
-ПК и планшета и сведениями о системе), папка логов.
+**ScreenManager window** (dark theme in the style of Zed/GPUI, Dear ImGui on Direct3D 11):
+*Overview* — state and live stream metrics; *Tablet* — ADB devices and app install state ("Reinstall app"),
+cable and decoder test results; *Settings* — autostart, GPU, port, reconnect wait, adb path, log level;
+*Diagnostics* — tray actions and settings reset.
 
-**Окно ScreenManager** (тёмная тема в духе Zed/GPUI, Dear ImGui на Direct3D 11): «Обзор» — состояние и живые
-метрики стрима; «Планшет» — устройства ADB и состояние установки приложения (кнопка «Переустановить приложение»),
-результаты теста кабеля и декодера; «Настройки» — автозапуск, GPU, порт, ожидание переподключения, путь к adb,
-уровень логов; «Диагностика» — действия из трея и сброс настроек.
+**Tablet:** three-finger double tap — statistics overlay; three-finger long press — settings: profile, resolution,
+bitrate, codec, refresh rate, orientation, cursor mode, vsync alignment, decoder and encoder options, PC lock behaviour,
+graphs, test mode, reset. Recommended values are marked; picking another value shows what it affects.
+The UI of the tablet app and of the PC window is in Russian.
 
-**Планшет:** касание тремя пальцами дважды — статистика поверх картинки, долгое касание тремя пальцами — настройки:
-профиль, разрешение, битрейт, кодек, частота, ориентация, курсор, синхронизация с vsync, параметры декодера
-и кодировщика, поведение при блокировке ПК, графики, тестовый режим, сброс. Рекомендованные значения отмечены;
-при выборе другого значения приложение предупреждает, на что оно влияет.
+## Files on the PC
 
-## Файлы на ПК
+| Path | What |
+|------|------|
+| `%ProgramData%\ScreenManager\config.toml` | PC settings, per-tablet settings (by serial number) and saved test results |
+| `%ProgramData%\ScreenManager\logs\` | `service.log`, `worker.log`, `driver.log` (`app.log` without the service), rotated 5 × 1 MB |
+| `%ProgramData%\ScreenManager\recordings\` | stream recordings (`.h264` + `.csv` with frame timings) |
+| `%ProgramData%\ScreenManager\reports\` | debug reports |
 
-| Путь | Что |
-|------|-----|
-| `%ProgramData%\ScreenManager\config.toml` | настройки ПК и каждого планшета (по серийному номеру) и сохранённые результаты тестов |
-| `%ProgramData%\ScreenManager\logs\` | логи `service.log`, `worker.log`, `driver.log` (`app.log` без службы), ротация 5 × 1 МБ |
-| `%ProgramData%\ScreenManager\recordings\` | записи потока (`.h264` + `.csv` с таймингами кадров) |
-| `%ProgramData%\ScreenManager\reports\` | отчёты для отладки |
+Tablet logs live in `Android/data/app.screenmanager/files/logs/` (also 5 × 1 MB) and are added to debug reports
+automatically.
 
-Логи планшета хранятся в `Android/data/app.screenmanager/files/logs/` (тоже 5 × 1 МБ). В отчёт для отладки они попадают автоматически.
+## Third-party components
+
+- [SudoVDA](https://github.com/SudoMaker/SudoVDA) (MIT) — IddCx virtual display driver, built from source and signed
+  with the project's own certificate
+- [Dear ImGui](https://github.com/ocornut/imgui) (MIT) — PC window UI
+- [nv-codec-headers](https://github.com/FFmpeg/nv-codec-headers) and [NVAPI](https://github.com/NVIDIA/nvapi) (MIT) headers
+- Android Platform Tools (`adb`), shipped in the installer

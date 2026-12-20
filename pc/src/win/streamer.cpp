@@ -169,7 +169,7 @@ void Streamer::run(GpuContext gpu, StreamParams p) {
     uint64_t last_capture_ns = now_ns();
     uint64_t defer_until = 0;
     uint64_t last_encoded_capture = 0;
-    // ТЗ: RAM <= 40 MB. ~60 MB of the working set at this point are pages touched only while the NVIDIA driver,
+    // Goal: RAM <= 40 MB. ~60 MB of the working set at this point are pages touched only while the NVIDIA driver,
     // D3D11 and NVENC initialised; drop them once the stream runs (measured: 66 MB -> 6-8 MB steady state,
     // encode time unchanged). TD_NO_TRIM=1 disables it.
     uint64_t trim_at = 0;

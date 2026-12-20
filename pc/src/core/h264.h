@@ -102,7 +102,7 @@ std::optional<std::vector<uint8_t>> debug_to_poc0(std::span<const uint8_t> annex
 
 // Stateful low-latency rewriter for one encoder's output:
 //  - SPS: VUI bitstream_restriction (max_num_reorder_frames = 0, max_dec_frame_buffering = max_num_ref_frames);
-//  - poc2: pic_order_cnt_type 0 -> 2 in SPS and slices (ТЗ, "Сокращение задержки", as Moonlight does), so the
+//  - poc2: pic_order_cnt_type 0 -> 2 in SPS and slices (as Moonlight does), so the
 //    decoder outputs every frame right away without POC bookkeeping. Valid because NVENC low-latency output has
 //    no B-frames and only reference pictures.
 // Returns nullopt when a slice cannot be converted: POC rewriting is then switched off for good, the access unit

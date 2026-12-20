@@ -1,140 +1,138 @@
-# Статус проверки (версия 1.0.0)
+# Verification status (version 1.0.0)
 
-Код писался и проверялся на машине без планшета и без драйвера виртуального монитора. Ниже — что реально проверено
-и что ещё нужно проверить на целевом железе.
+**English** | [Русский](ru/status.md)
 
-## Проверено
+Verified on Windows 11 with an RTX 3070 and a Lenovo Tab P11 Pro (Android 11) over USB 2.0, and, before the tablet
+was available, on the Android emulator and the tablet simulator. Below: what was verified, the measured numbers, and
+what hasn't been checked yet.
 
-| Что | Как | Результат |
-|-----|-----|-----------|
-| Сборка ПК (release) | `tools/build-pc.ps1` | без ошибок и предупреждений; `ScreenManager.exe` ≈ 750 КБ |
-| Юнит-тесты ПК | `td_tests` | 41 / 41: протокол по общим векторам, H.264 / SPS / POC type 2 (CABAC, CAVLC), профили и рекомендация, TOML, config, логи |
-| Сборка Android | `tools/build-android.ps1` | APK ≈ 130 КБ (R8), предупреждений Kotlin нет |
-| Юнит-тесты Android | `testDebugUnitTest` | 13 / 13: те же векторы протокола (23), разбор NAL, перцентили, синхронизация часов |
-| NVENC | `td_selftest` | SPS после патча корректен, 181 кадр, кодирование p95 4,2 мс; поток декодируется FFmpeg (PyAV) |
-| POC type 2 на реальных потоках | `td_selftest --to-poc0` / `--rewrite` + FFmpeg (PyAV) | x264 CABAC (ref 2, weighted pred, 4 слайса), x264 CAVLC (3 слайса), NVENC: версия с типом 0 декодируется кадр в кадр как исходник, обратная перезапись даёт побайтно те же слайсы. NVENC (RTX 3070, ULL без B-кадров) уже сам пишет type 2 — тогда меняется только VUI в SPS |
-| ПК ↔ имитатор планшета | `tools/fake_tablet.py` по loopback | HELLO, тест канала (≈ 10 Гбит/с), RTT p50 0,2 мс, тест декодера всех профилей (2560×1600: avg 2,7 мс, p95 5 мс в PyAV), TEST_REPORT, SETTINGS, CONFIG, VIDEO декодируется без ошибок |
-| Весь путь на эмуляторе Android 17 (x86_64) | служба + эмулятор `emulator-5554` | см. ниже |
+## Verified
 
-Эмулятор, по шагам:
+| What | How | Result |
+|------|-----|--------|
+| PC build (release) | `tools/build-pc.ps1` | no errors or warnings; `ScreenManager.exe` ≈ 1.4 MB (including Dear ImGui) |
+| PC unit tests | `td_tests` | 41 / 41 (re-run 2026-12-20): protocol against the shared vectors, H.264 / SPS / POC type 2 (CABAC, CAVLC), profiles and recommendation, TOML, config, logging |
+| Android build | `tools/build-android.ps1` | APK ≈ 140 KB (R8), no Kotlin warnings |
+| Android unit tests | `testDebugUnitTest` | 13 / 13 (re-run 2026-12-20): the same protocol vectors (23), NAL parsing, percentiles, clock sync |
+| NVENC | `td_selftest` | SPS correct after patching, 181 frames, encode p95 4.2 ms; the stream decodes in FFmpeg (PyAV) |
+| POC type 2 on real streams | `td_selftest --to-poc0` / `--rewrite` + FFmpeg (PyAV) | x264 CABAC (2 refs, weighted prediction, 4 slices), x264 CAVLC (3 slices), NVENC: the type 0 version decodes frame-for-frame like the source, rewriting back gives byte-identical slices. NVENC (RTX 3070, ULL without B-frames) already writes type 2 itself — then only the SPS VUI changes |
+| PC ↔ tablet simulator | `tools/fake_tablet.py` over loopback | HELLO, link test (≈ 10 Gbit/s), RTT p50 0.2 ms, decoder test of all profiles (2560×1600: avg 2.7 ms, p95 5 ms in PyAV), TEST_REPORT, SETTINGS, CONFIG, VIDEO decodes without errors |
+| Full path on an Android 17 emulator (x86_64) | service + `emulator-5554` | see below |
 
-- Служба сама нашла устройство, установила APK (при расхождении versionName — переустановка), сделала `adb reverse`
-  и запустила приложение. От подключения до HELLO ≈ 1 с.
-- Первый тест: канал adb эмулятора 820–855 Мбит/с, RTT p50 2,1 мс и p99 33–34 мс. Пришло предупреждение
-  «Задержка канала нестабильна», и баннер показался на планшете.
-- Повторное подключение: быстрая проверка отличалась от сохранённой больше чем на 30 %, поэтому тест прошёл полностью, как и задумано.
-- Тест декодера, затем CONFIG 1920×1080@60 25 Мбит/с, флаги low-latency.
-- Декодер `c2.goldfish.h264.decoder` (программный) показывает видео (тестовая картинка `TD_SYNTHETIC=1`).
-- Наложение статистики: 50–58 FPS, декодирование 16–19 мс, вывод 7 мс, захват→экран ≈ 43 мс. Это программный декодер
-  эмулятора; на Snapdragon цифры должны быть другими.
-- Курсор — отдельный слой SurfaceFlinger `screenmanager-cursor` над видео и под панелью статистики. Курсор двигается
-  (синтетический курсор `TD_SYNTHETIC=1` по кругу), буфер слоя нарисован один раз, движение — только позицией.
-- Сессия `PerformanceHintManager` создана на потоки приёма и вывода (цель 8,3 мс при 60 FPS).
-  Sustained performance mode эмулятор не поддерживает: в логе `not supported by this device`.
-- Детектор деградации сработал (p95 декодирования > 16 мс 10 секунд подряд) и показал уведомление. На эмуляторе это ожидаемо.
-- Панель настроек открывается, рекомендованные значения отмечены.
-- Закрытие приложения: служба ждала 3 с (`reconnect_wait_ms`), затем перешла к удалению монитора.
+The emulator, step by step:
 
-Нагрузка службы при стриме 1080p60 (тестовая картинка, 16 ядер):
+- The service found the device, installed the APK (reinstalling on a versionName mismatch), set up `adb reverse`
+  and started the app. About 1 s from connection to HELLO.
+- First test: emulator adb link 820–855 Mbit/s, RTT p50 2.1 ms and p99 33–34 ms. The "unstable link latency" warning
+  came up and the banner was shown on the tablet.
+- Reconnect: the quick check differed from the saved result by more than 30 %, so the full test ran, as designed.
+- Decoder test, then CONFIG 1920×1080@60 25 Mbit/s, low-latency flags.
+- The `c2.goldfish.h264.decoder` (software) decoder shows the video (test pattern `TD_SYNTHETIC=1`).
+- Statistics overlay: 50–58 FPS, decode 16–19 ms, present 7 ms, capture → screen ≈ 43 ms. This is the emulator's
+  software decoder; Snapdragon numbers differ.
+- The cursor is a separate SurfaceFlinger layer `screenmanager-cursor` above the video and below the statistics panel.
+  It moves (synthetic cursor going round with `TD_SYNTHETIC=1`); the layer buffer is drawn once, moving changes only
+  the position.
+- A `PerformanceHintManager` session is created for the receive and output threads (8.3 ms target at 60 FPS).
+  The emulator doesn't support sustained performance mode: the log says `not supported by this device`.
+- The degradation detector fired (p95 decode > 16 ms for 10 s) and showed a notification. Expected on the emulator.
+- The settings panel opens, recommended values are marked.
+- Closing the app: the service waited 3 s (`reconnect_wait_ms`), then removed the monitor.
+
+Service load while streaming 1080p60 (test pattern, 16 cores):
 
 | | CPU | Working set | Private commit |
 |-|----:|------------:|--------:|
-| ожидание, стрима нет | ≈ 0 % | 27 МБ | 12 МБ |
-| стрим, первые 2 с | | 74 МБ | 150 МБ |
-| стрим, дальше | **0,37 %** | **7,9 МБ** | 151 МБ |
-| после остановки стрима | ≈ 0 % | 6,3 МБ | |
+| idle, no stream | ≈ 0 % | 27 MB | 12 MB |
+| streaming, first 2 s | | 74 MB | 150 MB |
+| streaming, after that | **0.37 %** | **7.9 MB** | 151 MB |
+| after the stream stops | ≈ 0 % | 6.3 MB | |
 
-Почти весь рабочий набор в начале стрима — страницы, нужные только при инициализации драйвера NVIDIA, D3D11 и NVENC.
-Через 2 с служба один раз сбрасывает рабочий набор. После этого в нём только то, что реально используется:
-6–8 МБ, требование ТЗ «ОЗУ ≤ 40 МБ» выполняется. Время кодирования не меняется: `td_selftest --motion --seconds 30`
-с `--trim` и без него — p95 7,5 мс в обоих случаях. Private commit — зарезервированное драйвером адресное пространство,
-не физическая память.
+Almost all of the working set at stream start is pages needed only to initialize the NVIDIA driver, D3D11 and NVENC.
+After 2 s the service trims its working set once. After that it holds only what is actually used: 6–8 MB, so the
+"RAM ≤ 40 MB" goal is met. Encode time doesn't change: `td_selftest --motion --seconds 30` with and without `--trim`
+gives p95 7.5 ms both ways. Private commit is address space reserved by the driver, not physical memory.
 
-### Lenovo Tab P11 Pro (TB-J706F, Snapdragon 730G, Android 11), USB 2.0, свой SudoVDA
+### Lenovo Tab P11 Pro (TB-J706F, Snapdragon 730G, Android 11), USB 2.0, self-built SudoVDA
 
-- Драйвер собран из исходников (`tools/build-driver.ps1`), подписан своим сертификатом, установлен через
-  `--driver-install`; монитор `1920×1200@60` создаётся службой, стрим идёт.
-- Задержка «захват → экран», 1920×1200@60: было 116 мс (p95 134), 31 % кадров выброшено. Причина — вывод:
-  `releaseOutputBuffer(idx, true)` ставил буферу метку времени захвата на ПК, SurfaceFlinger показывал все
-  буферы по очереди, у декодера кончались выходные буферы, внутри скапливалось 4–7 кадров. С выводом
-  «сейчас» (`releaseOutputBuffer(idx, System.nanoTime())`): 61 мс (p95 76), 1 % выброшено; в декодере 0–1 кадр.
-  Остаток: декодирование 14 мс (частичные кадры декодер не поддерживает), вывод ≈ 2 обновления экрана
-  (по `dumpsys SurfaceFlinger --latency` 21–34 мс; панель в command mode).
-- Оверлей завышает «Вывод» примерно на 14 мс: время из `OnFrameRenderedListener` на этом планшете на одно
-  обновление позже настоящего показа (сверено покадрово с `dumpsys SurfaceFlinger --latency`). По SurfaceFlinger
-  от `releaseOutputBuffer` до показа 16–33 мс (медиана 23): ~16 мс конвейер SurfaceFlinger плюс ожидание своего
-  vsync, кадры ПК приходят в случайной фазе. Реальная задержка «захват → экран» ≈ 47 мс.
-- Виртуальный монитор 120 Гц (чтобы выбирать кадр под vsync планшета) медиану не изменил: 23,6 против 24,5 мс.
-- Слайсы 1/2/4 на декодирование не влияют (13–14 мс). 2560×1600: декодирование 18,5 мс, кодирование ~11 мс,
-  захват → экран 77 мс против ~60 у 1920×1200.
-- USB: порт планшета USB-C 3.1 Gen 1 (5 Гбит/с), но соединение идёт как USB 2.0 High Speed — кабель или порт ПК.
-- Цель ТЗ ≤ 35 мс на этом планшете недостижима: декодирование + конвейер SurfaceFlinger уже ≈ 30–37 мс.
+- The driver was built from source (`tools/build-driver.ps1`), signed with the project certificate and installed with
+  `--driver-install`; the service creates a `1920×1200@60` monitor and streams.
+- Capture → screen latency, 1920×1200@60: it was 116 ms (p95 134) with 31 % of frames dropped. The cause was
+  presentation: `releaseOutputBuffer(idx, true)` stamped the buffer with the PC capture time, SurfaceFlinger showed
+  every buffer in turn, the decoder ran out of output buffers and 4–7 frames piled up inside. Presenting "now"
+  (`releaseOutputBuffer(idx, System.nanoTime())`): 61 ms (p95 76), 1 % dropped; 0–1 frames inside the decoder.
+  The rest: decode 14 ms (the decoder doesn't support partial frames), presentation ≈ 2 display refreshes
+  (`dumpsys SurfaceFlinger --latency`: 21–34 ms; the panel runs in command mode).
+- The overlay overstates "Present" by about 14 ms: on this tablet `OnFrameRenderedListener` reports a refresh later
+  than the real one (checked frame by frame against `dumpsys SurfaceFlinger --latency`). By SurfaceFlinger,
+  `releaseOutputBuffer` to display takes 16–33 ms (median 23): ~16 ms of SurfaceFlinger pipeline plus waiting for its
+  vsync, since PC frames arrive at a random phase. The real capture → screen latency is ≈ 47 ms.
+- A 120 Hz virtual monitor (to pick the frame for the tablet's vsync) didn't change the median: 23.6 versus 24.5 ms.
+- 1/2/4 slices don't affect decoding (13–14 ms). 2560×1600: decode 18.5 ms, encode ~11 ms, capture → screen 77 ms
+  versus ~60 at 1920×1200.
+- USB: the tablet's USB-C port is 3.1 Gen 1 (5 Gbit/s), but the link runs as USB 2.0 High Speed — the cable or the PC
+  port. The app detects and reports this.
+- The ≤ 35 ms goal can't be reached on this tablet: decoding plus the SurfaceFlinger pipeline already take ≈ 30–37 ms.
 
-### ПК: RTX 3070, виртуальный монитор SudoVDA
+### PC: RTX 3070, SudoVDA virtual monitor
 
-- DWM обновляет монитор IddCx чаще заявленной частоты (60 Гц рядом с основным 144 Гц: до ~140 кадров/с).
-  Кодирование ограничено частотой профиля по расписанию с фиксированным шагом: ровно 60 (или 30) кадров/с.
-- Нагрузка 3D-движка службой (1920×1200@60, движущаяся картинка): 19,5 % → 12 % после отказа от второго
-  копирования кадра (захват копируется сразу во вход NVENC). Ещё ~5 % — перевод цвета внутри NVENC (CUDA);
-  шейдер BGRA → NV12 (`TD_NVENC_NV12=1`) снижает до 7,5 %, но добавляет 1,5 мс к кодированию, поэтому выключен.
-- Кодирование ждало NVENC 7–10 мс: при такой нагрузке видеокарта оставалась в P5, видеоблок на 555–585 МГц из
-  1950. С профилем драйвера NVIDIA «максимальная производительность» для ScreenManager.exe (`--nv-profile on`,
-  NVAPI DRS) — P0, видеоблок 1515 МГц: захват → отправка 8,5 → 2,5 мс; на планшете «захват → экран» по оверлею
-  64 → 57 мс (p95 77 → 63), реально ≈ 43 мс. Цена: 47 Вт во время стрима против 21 Вт в простое; без стрима
-  видеокарта возвращается в P8. Шейдер NV12 на полных частотах ничего не даёт (3D 24 против 26 %, +0,2 мс).
-  Счётчик 3D у службы в Диспетчере задач на P0 показывает ~22 % (без профиля 8 %), но это не работа шейдеров.
-  Он считает, сколько пакетов процесса провисело на движке, включая ожидание синхронизации с NVENC. Проверено:
-  без кодирования (только захват и копия) счётчик 0,4 %, с кодированием без копии 22 %. Загрузка SM по
-  `nvidia-smi dmon`: 11–12 % всего GPU с кодированием и 10–11 % без него (фон — DWM и анимация). Реально
-  кодирование добавляет ≤1 % SM. Реальная цена профиля видна по мощности (47 против ~24 Вт), не по счётчику 3D.
-- Монитор SudoVDA с тем же GUID Windows может поднять в запомненном прежнем режиме; после создания служба
-  выставляет нужный режим (`ChangeDisplaySettingsEx`).
-- На Android 11 нет `PerformanceHintManager`, sustained performance mode устройство не поддерживает.
+- DWM updates an IddCx monitor more often than its declared rate (60 Hz next to a 144 Hz primary: up to ~140 frames/s).
+  Encoding is capped at the profile rate on a fixed-step schedule: exactly 60 (or 30) frames/s.
+- 3D engine load from the service (1920×1200@60, moving picture): 19.5 % → 12 % after dropping the second frame copy
+  (the capture is copied straight into the NVENC input). Another ~5 % is colour conversion inside NVENC (CUDA);
+  a BGRA → NV12 shader (`TD_NVENC_NV12=1`) brings it to 7.5 % but adds 1.5 ms to encoding, so it's off.
+- Encoding waited 7–10 ms on NVENC: at this load the GPU stayed in P5 with the video engine at 555–585 MHz out of 1950.
+  With the NVIDIA driver profile "maximum performance" for ScreenManager.exe (`--nv-profile on`, NVAPI DRS) — P0,
+  video engine at 1515 MHz: capture → send 8.5 → 2.5 ms; on the tablet capture → screen by the overlay
+  64 → 57 ms (p95 77 → 63), really ≈ 43 ms. Cost: 47 W while streaming versus 21 W idle; without a stream the GPU
+  returns to P8. The NV12 shader gives nothing at full clocks (3D 24 versus 26 %, +0.2 ms).
+  Task Manager's 3D counter for the service shows ~22 % at P0 (8 % without the profile), but that isn't shader work.
+  It counts how long the process's packets sat on the engine, including waiting for NVENC synchronization. Checked:
+  without encoding (capture and copy only) the counter is 0.4 %, with encoding and no copy 22 %. SM load by
+  `nvidia-smi dmon`: 11–12 % of the whole GPU with encoding and 10–11 % without (the background is DWM and
+  animations). Encoding really adds ≤ 1 % SM. The real cost of the profile shows in power (47 versus ~24 W), not in
+  the 3D counter.
+- Windows may bring a SudoVDA monitor with the same GUID up in its remembered mode; after creating it the service sets
+  the required mode (`ChangeDisplaySettingsEx`).
+- Android 11 has no `PerformanceHintManager`, and the device doesn't support sustained performance mode.
 
-## Не проверено
+### Installer and release build (2026-12-20)
 
-**Нужен планшет (Lenovo Tab P11 Pro):**
+- `ScreenManager-1.0.0-setup.exe` (Inno Setup 6.7.3), silent install: certificate, SudoVDA driver, NVIDIA profile,
+  service (Auto), start; the service installed `app.screenmanager` on the tablet over ADB by itself and streamed.
+- Without autostart (`/MERGETASKS=!autostart`): service Manual, `autostart = false` in config.toml; launching the
+  shortcut as a regular user starts the service and opens the window. Upgrading with autostart: Auto again.
+- Uninstall: the service, the SudoVDA device, the certificate, the NVIDIA profile, the files and the shortcut are gone.
+- Service mode: the worker runs as SYSTEM in the console session, tray and window from SYSTEM, live desktop capture.
+- ScreenManager window: all four pages render correctly, compared against screenshots.
+- Tablet: status card without a stream, statistics overlay, settings panel; turning the tablet screen off and on —
+  the stream comes back by itself. After the monitor is re-created Windows draws the taskbar on it a few seconds late;
+  that's Windows behaviour, the picture is streamed as is.
 
-- Реальная задержка (цель ≤ 35 мс) и задержка курсора (цель ≤ 5 мс). Замер — тестовым режимом и камерой.
-- Курсор слоем `SurfaceControl` на Android 11: на эмуляторе (Android 17) слой работает; на P11 Pro проверить,
-  что курсор на месте и видео остаётся аппаратной плоскостью (`dumpsys SurfaceFlinger`: у слоя видео `DEVICE`, не `CLIENT`).
-- Sustained performance mode и `PerformanceHintManager` на Snapdragon: стабильнее ли время декодирования.
-- Аппаратный декодер Qualcomm: `vendor.qti-ext-dec-low-latency`, `vendor.qti-ext-dec-picture-order`, частичные кадры.
-  Если декодер не примет partial frames, отключите `dec_partial_frames` в настройках на планшете.
-- Пропускная способность adb по настоящему USB 3 и USB 2 и пороги профилей. Пороги рассчитаны, а не измерены.
-- Определение режима USB-порта (`usb_mode`): на эмуляторе оно «неизвестно», потому что устройства на USB нет.
-- 2560×1600, портретная ориентация, 120 Гц (P11 Pro — 60 Гц), HEVC.
-- Яркость при BLANK, гашение по выключению экрана планшета и возврат.
+## Not verified
 
-**Установщик (проверено 20.12.2026 на этом ПК, Windows 11, RTX 3070, Lenovo Tab P11 Pro):**
+- Cursor latency (target ≤ 5 ms) and real latency measured with a camera in test mode.
+- The `SurfaceControl` cursor layer on Android 11: that the video stays a hardware plane (`dumpsys SurfaceFlinger`:
+  the video layer is `DEVICE`, not `CLIENT`).
+- adb throughput over real USB 3 and the profile thresholds for it: the tablet only ever connected as USB 2.0.
+- Portrait orientation, 120 Hz on the tablet (the P11 Pro is 60 Hz), HEVC.
+- Sign-in screen and UAC while the PC is locked, worker restart on a user switch, brightness during BLANK.
+- The interactive setup wizard (pages, images) — only the silent mode was tested.
+- ScreenManager window buttons, 10 s recording, debug report, test mode window — rendered but not clicked through.
+- Colour: NVENC writes BT.709 limited range VUI. Colours on the tablet weren't compared.
+- Running alongside spacedesk (also IddCx) and Apollo.
 
-- `dist\ScreenManager-1.0.0-setup.exe` (Inno Setup 6.7.3), тихая установка: сертификат, драйвер SudoVDA,
-  профиль NVIDIA, служба (Auto), запуск; служба сама поставила `app.screenmanager` на планшет через ADB, стрим пошёл.
-- Без автозапуска (`/MERGETASKS=!autostart`): служба Manual, `autostart = false` в config.toml; запуск ярлыка
-  обычным пользователем стартует службу и открывает окно. Обновление поверх с автозапуском: снова Auto.
-- Удаление: служба, устройство SudoVDA, сертификат, профиль NVIDIA, файлы и ярлык убраны.
-- Интерактивный мастер (страницы, картинки) не прокликивался, только тихий режим.
+**Other:**
 
-**Нужна живая сессия Windows:**
+- The release APK is signed with the debug key.
+- TOUCH (input from the tablet) is reserved in the protocol and not implemented.
 
-- Захват реального рабочего стола с изменениями. Во время проверок ПК был заблокирован и дисплей выключен, поэтому
-  DWM не выдавал кадров. Видео проверялось на тестовой картинке (`TD_SYNTHETIC=1`) и в `td_selftest`.
-- Режим службы: `--install`, рабочий процесс от SYSTEM в консольной сессии, трей из-под SYSTEM (UIPI, фильтр сообщений
-  добавлен), экран входа и UAC при блокировке, перезапуск при смене пользователя.
-- Окно ScreenManager: все четыре страницы отрисованы и сверены по скриншотам (обычный режим и окно воркера SYSTEM),
-  но кнопки не прокликивались. Запись 10 с, отчёт для отладки, окно тестового режима — тоже.
+## How to check on your hardware
 
-**Прочее:**
-
-- Цвет: NVENC пишет VUI BT.709 limited range. Правильность цветов на планшете не сравнивалась.
-- Release-APK подписан debug-ключом.
-- TOUCH (ввод с планшета) зарезервирован в протоколе и не реализован, как указано в ТЗ.
-
-## Что проверить первым на железе
-
-1. Установить `ScreenManager-1.0.0-setup.exe`. Подключить планшет и убедиться, что приложение встало, монитор появился
-   и тест прошёл (окно ScreenManager → «Планшет»; лог `%ProgramData%\ScreenManager\logs\worker.log`).
-2. Включить статистику на планшете (двойное касание тремя пальцами): FPS, декодирование, «захват→экран».
-3. Тестовый режим из трея плюс фото камерой: реальная задержка.
-4. Отключить кабель и проверить, что монитор исчезает через 3 с. Заблокировать ПК (Win+L): на планшете должен быть чёрный экран.
-5. Если что-то не так: трей → «Отчёт для отладки…». Zip с логами обеих сторон лежит в `%ProgramData%\ScreenManager\reports`.
+1. Install `ScreenManager-1.0.0-setup.exe`. Connect the tablet and make sure the app got installed, the monitor
+   appeared and the test passed (ScreenManager window → Tablet; log `%ProgramData%\ScreenManager\logs\worker.log`).
+2. Turn on the statistics on the tablet (three-finger double tap): FPS, decode, capture → screen.
+3. Test mode from the tray plus a camera photo: the real latency.
+4. Unplug the cable and check that the monitor disappears after 3 s. Lock the PC (Win+L): the tablet should go black.
+5. If something is wrong: tray → "Debug report…". A zip with logs from both sides is in
+   `%ProgramData%\ScreenManager\reports`.

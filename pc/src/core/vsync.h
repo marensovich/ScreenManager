@@ -1,4 +1,4 @@
-// Capture-phase planning against the tablet's vsync (ТЗ: "Подстройка под vsync").
+// Capture-phase planning against the tablet's vsync.
 //
 // The virtual monitor's DWM cadence is driven by the IddCx driver, so at 60 Hz the PC cannot move
 // the moment DWM composes. What it can do:

@@ -1,4 +1,4 @@
-// Synthetic test scene for the decoder test (ТЗ: "прокрутка текста и движущийся градиент"), encoded with
+// Synthetic test scene for the decoder test (scrolling text and a moving gradient), encoded with
 // the same NVENC settings the stream would use for the profile.
 #pragma once
 

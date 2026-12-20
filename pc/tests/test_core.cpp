@@ -21,7 +21,7 @@ static LinkTest good_link() {
     return t;
 }
 
-TEST("profile: thresholds ~ bitrate x 2.5 (ТЗ table rounds to 5 Mbit)") {
+TEST("profile: thresholds ~ bitrate x 2.5 (table rounds to 5 Mbit)") {
     for (auto& p : profiles()) CHECK_NEAR(p.min_link_mbps, p.bitrate_kbps / 1000.0 * 2.5, 2.5);
 }
 

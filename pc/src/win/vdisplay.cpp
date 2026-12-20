@@ -137,7 +137,7 @@ public:
             gdi = gdi_name_for_target(out.AdapterLuid, out.TargetId);
             if (gdi) break;
             if (waited > 1000 && waited < 1300) {
-                // Possibly in "duplicate" or "second screen only" topology: ask for extend (ТЗ: не зеркало).
+                // Possibly in "duplicate" or "second screen only" topology: ask for extend (never mirror).
                 SetDisplayConfig(0, nullptr, 0, nullptr, SDC_TOPOLOGY_EXTEND | SDC_APPLY);
             }
             Sleep(DWORD(delay));

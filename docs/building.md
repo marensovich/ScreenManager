@@ -1,112 +1,122 @@
-# Сборка
+# Building
 
-## ПК (`pc/`)
+**English** | [Русский](ru/building.md)
 
-Нужны Visual Studio 2022 (Desktop C++, Windows SDK), CMake 3.24+ и Ninja (входят в VS).
-Заголовки NVENC (`nv-codec-headers`) CMake скачивает сам через FetchContent. NVIDIA Video Codec SDK
-и CUDA не нужны: `nvEncodeAPI64.dll` поставляется с драйвером и загружается во время работы.
-Так же скачиваются заголовки NVAPI (`NVIDIA/nvapi`, MIT, закреплённый коммит с проверкой SHA-256; без сети —
-`-DTD_NVAPI_DIR=<папка с nvapi.h>`). Библиотека `nvapi64.lib` не линкуется: функции берутся из `nvapi64.dll` драйвера.
+## PC (`pc/`)
+
+Requires Visual Studio 2022 or newer (Desktop C++, Windows SDK), CMake 3.24+ and Ninja (both ship with VS).
+CMake downloads the NVENC headers (`nv-codec-headers`) via FetchContent. The NVIDIA Video Codec SDK and CUDA are not
+needed: `nvEncodeAPI64.dll` comes with the driver and is loaded at run time.
+The NVAPI headers are downloaded too (`NVIDIA/nvapi`, MIT, pinned commit with a SHA-256 check; offline —
+`-DTD_NVAPI_DIR=<folder with nvapi.h>`). `nvapi64.lib` is not linked: the functions come from the driver's
+`nvapi64.dll`.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\build-pc.ps1 -Test
 ```
 
-Скрипт поднимает окружение VS (vcvars64) и выполняет `cmake --preset` и `cmake --build`. С `-Test` он затем запускает
-`td_tests`, а `-Preset debug` собирает отладочную версию. Результат складывается в `pc/build/<preset>/`:
+The script sets up the VS environment (vcvars64) and runs `cmake --preset` and `cmake --build`. With `-Test` it then
+runs `td_tests`; `-Preset debug` builds the debug version. Output goes to `pc/build/<preset>/`:
 
-| Файл | Что |
-|------|-----|
-| `ScreenManager.exe` | служба / программа |
-| `td_tests.exe` | юнит-тесты ядра: протокол (по общим векторам), H.264 (разбор и патч SPS, POC type 0 → 2), профили, TOML, config, логи |
-| `td_selftest.exe` | проверка захвата и NVENC без планшета: пишет `.h264` (`--out`, `--raw` — до перезаписи), печатает время кодирования и память (`--trim` — как в службе). Отладка перезаписи H.264: `--to-poc0 in out` (2 → 0) и `--rewrite in out` (0 → 2) |
-| `ScreenManager.apk` | кладётся сюда скриптом сборки Android; служба ставит APK из своей папки |
+| File | What |
+|------|------|
+| `ScreenManager.exe` | the service / program |
+| `td_tests.exe` | core unit tests: protocol (shared vectors), H.264 (SPS parsing and patching, POC type 0 → 2), profiles, TOML, config, logging |
+| `td_selftest.exe` | capture and NVENC check without a tablet: writes `.h264` (`--out`; `--raw` — before rewriting), prints encode time and memory (`--trim` — as in the service). H.264 rewrite debugging: `--to-poc0 in out` (2 → 0) and `--rewrite in out` (0 → 2) |
+| `ScreenManager.apk` | copied here by the Android build script; the service installs the APK from its own folder |
 
-Пресет `core-only` собирает только ядро и тесты, без Windows-части (для проверки на других компиляторах).
+The `core-only` preset builds only the core and the tests, without the Windows part (for checking other compilers).
 
 ## Android (`android/`)
 
-Нужны JDK 17+ (проверено на 21) и Android SDK (platform 36, build-tools). Путь к SDK задаётся в `android/local.properties`
-(`sdk.dir=...`) или переменной `ANDROID_HOME`.
+Requires JDK 17+ (tested with 21) and the Android SDK (platform 36, build-tools). Set the SDK path in
+`android/local.properties` (`sdk.dir=...`) or the `ANDROID_HOME` variable.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\build-android.ps1
 ```
 
-Скрипт запускает `gradlew testDebugUnitTest assembleRelease` и копирует APK в `pc/build/release` и `pc/build/debug`.
-`-SkipTests` пропускает юнит-тесты.
+The script runs `gradlew testDebugUnitTest assembleRelease` and copies the APK to `pc/build/release` and
+`pc/build/debug`. `-SkipTests` skips the unit tests.
 
-Release-сборка минифицирована (R8) и подписана **debug-ключом**: этого достаточно для установки через adb.
-Для публикации подставьте свой ключ в `signingConfigs` в `android/app/build.gradle.kts`.
+The release build is minified (R8) and signed with the **debug key**, which is enough for installing over adb.
+To publish it elsewhere, put your own key into `signingConfigs` in `android/app/build.gradle.kts`.
 
-Версии: AGP 8.13, Kotlin 2.2, Gradle 9.2 (wrapper), compileSdk 36, targetSdk 35, minSdk 30. Зависимостей, кроме
-junit для тестов, нет.
+Versions: AGP 8.13, Kotlin 2.2, Gradle 9.2 (wrapper), compileSdk 36, targetSdk 35, minSdk 30. No dependencies other
+than junit for tests.
 
-### «Unable to establish loopback connection»
+### "Unable to establish loopback connection"
 
-JDK создаёт служебный AF_UNIX-сокет в `%TEMP%`. Если `%TEMP%` перенаправлен или виртуализирован (контейнеры
-упакованных приложений, песочницы), Gradle падает с этой ошибкой. `build-android.ps1` направляет сокет в `android/.gradle/jtmp`:
+The JDK creates an internal AF_UNIX socket in `%TEMP%`. If `%TEMP%` is redirected or virtualized (packaged app
+containers, sandboxes), Gradle fails with this error. `build-android.ps1` points the socket at `android/.gradle/jtmp`:
 
 ```powershell
 $env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=D:\path\to\android\.gradle\jtmp"
 ```
 
-## Драйвер SudoVDA (`tools/build-driver.ps1`)
+## SudoVDA driver (`tools/build-driver.ps1`)
 
-Нужны Visual Studio с компонентом «Windows Driver Kit» (`Component.Microsoft.Windows.DriverKit`) и WDK
-(проверено: VS 2026 + WDK 10.0.26100). Исходники — https://github.com/SudoMaker/SudoVDA (MIT), по умолчанию
-скрипт ищет их в `..\ext\SudoVDA` рядом с репозиторием.
+Requires Visual Studio with the "Windows Driver Kit" component (`Component.Microsoft.Windows.DriverKit`) and the WDK
+(tested: VS 2026 + WDK 10.0.26100). Sources: https://github.com/SudoMaker/SudoVDA (MIT); by default the script looks
+for them in `..\ext\SudoVDA` next to the repository.
 
 ```powershell
 git clone https://github.com/SudoMaker/SudoVDA ..\ext\SudoVDA
 powershell -ExecutionPolicy Bypass -File tools\build-driver.ps1
 ```
 
-Скрипт собирает драйвер (Release x64), подписывает `SudoVDA.dll` и `sudovda.cat` сертификатом
-`CN=ScreenManager Driver Signing` и кладёт пакет в `installer\drivers\sudovda` (папка в `.gitignore`).
-Сертификат создаётся один раз в хранилище текущего пользователя (`Cert:\CurrentUser\My`), его закрытый ключ
-не экспортируется. В пакет попадает только открытая часть, `sudovda.cer`: установщик добавляет её в доверенные
-корневые и доверенные издатели на целевом ПК. Пакет, подписанный на другой машине, — с другим сертификатом.
+The script builds the driver (Release x64), signs `SudoVDA.dll` and `sudovda.cat` with the
+`CN=ScreenManager Driver Signing` certificate and puts the package into `installer\drivers\sudovda` (git-ignored).
+The certificate is created once in the current user's store (`Cert:\CurrentUser\My`); its private key is not
+exportable. Only the public part, `sudovda.cer`, goes into the package: the installer adds it to Trusted Root and
+Trusted Publishers on the target PC. A package signed on another machine has a different certificate.
 
-Особенности сборки с VS 2026: в WDK 10.0.26100 есть MSBuild-задачи только для VS 2022, скрипт подставляет
-`VisualStudioVersion=17.0`; новый компилятор выдаёт предупреждения анализа в заголовках UMDF 2.25 самого WDK,
-поэтому для этой сборки отключён `/WX`.
+Building with VS 2026: WDK 10.0.26100 ships MSBuild tasks only for VS 2022, so the script sets
+`VisualStudioVersion=17.0`; the newer compiler emits analysis warnings in the WDK's own UMDF 2.25 headers, so `/WX`
+is off for this build.
 
-## Установщик (`tools/build-installer.ps1`)
+## Installer (`tools/build-installer.ps1`)
 
-Нужен Inno Setup 6 (`winget install JRSoftware.InnoSetup`) и собранные ПК, APK и пакет драйвера. Скрипт копирует
-adb (`adb.exe`, `AdbWinApi.dll`, `AdbWinUsbApi.dll`) из Platform Tools (`ANDROID_HOME` или `sdk.dir`
-из `android\local.properties`, либо `-PlatformTools <папка>`) в `installer\adb` и компилирует
-`installer\ScreenManager.iss` в `dist\ScreenManager-<версия>-setup.exe`.
+Requires Inno Setup 6 (`winget install JRSoftware.InnoSetup`) and the built PC part, APK and driver package. The
+script copies adb (`adb.exe`, `AdbWinApi.dll`, `AdbWinUsbApi.dll`) from Platform Tools (`ANDROID_HOME`, `sdk.dir`
+from `android\local.properties`, or `-PlatformTools <folder>`) into `installer\adb` and compiles
+`installer\ScreenManager.iss` into `dist\ScreenManager-<version>-setup.exe`.
 
-Иконки (`pc\res\*.ico`, картинки мастера `installer\wizard*.bmp`, `assets\logo-1024.png`) генерируются из
-`assets\logo.svg`: `python tools\make-icons.py` (нужны Pillow и Microsoft Edge для отрисовки SVG). Значок
-приложения Android — векторный, `android\app\src\main\res\drawable\ic_*.xml`.
+The icons (`pc\res\*.ico`, wizard images `installer\wizard*.bmp`, `assets\logo-1024.png`) are generated from
+`assets\logo.svg` with `python tools\make-icons.py` (needs Pillow and Microsoft Edge to render the SVG). The Android
+app icon is a vector drawable, `android\app\src\main\res\drawable\ic_*.xml`.
 
-Окно ПК использует Dear ImGui (MIT): CMake скачивает его тег `v1.93.1` с проверкой SHA-256; `-DTD_IMGUI_DIR=<папка>`
-берёт локальную копию.
+The PC window uses Dear ImGui (MIT): CMake downloads tag `v1.93.1` with a SHA-256 check; `-DTD_IMGUI_DIR=<folder>`
+uses a local copy.
 
-## Проверка без планшета
+## Testing without a tablet
 
-**Имитатор планшета.** `tools/fake_tablet.py` (Python 3.10+, для теста декодера нужен `pip install av`) подключается
-к службе как планшет: HELLO, тесты, приём CONFIG и VIDEO, декодирование, STATS, VSYNC, PING. Без adb:
+**Tablet simulator.** `tools/fake_tablet.py` (Python 3.10+; the decoder test needs `pip install av`) connects to the
+service as a tablet: HELLO, tests, CONFIG and VIDEO, decoding, STATS, VSYNC, PING. Without adb:
 
 ```powershell
 python tools\fake_tablet.py --seconds 20 --png frame.png
 ```
 
-**Эмулятор Android.** Служба видит эмулятор как обычное устройство: ставит APK, делает reverse и запускает приложение.
-Эмулятор декодирует программно (`c2.goldfish.h264.decoder`), поэтому время декодирования там не показательно.
+**Android emulator.** The service treats the emulator as a regular device: installs the APK, sets up reverse and
+starts the app. The emulator decodes in software (`c2.goldfish.h264.decoder`), so its decode times mean little.
 
-**Переменные окружения для отладки:**
+**Debug environment variables:**
 
-| Переменная | Действие |
-|------------|----------|
-| `TD_DATA_DIR` | папка данных вместо `%ProgramData%\ScreenManager` |
-| `TD_IGNORE_LOCK=1` | не гасить планшет при заблокированном ПК или выключенном дисплее |
-| `TD_SYNTHETIC=1` | транслировать тестовую картинку (движущаяся полоса + счётчик кадров) вместо рабочего стола; помогает, когда DWM не выдаёт кадры (дисплей выключен, ПК заблокирован, нет монитора) |
+| Variable | Effect |
+|----------|--------|
+| `TD_DATA_DIR` | data folder instead of `%ProgramData%\ScreenManager` |
+| `TD_IGNORE_LOCK=1` | don't blank the tablet when the PC is locked or its display is off |
+| `TD_SYNTHETIC=1` | stream a test pattern (moving bar + frame counter) instead of the desktop; useful when DWM delivers no frames (display off, PC locked, no monitor) |
 
-Пример отладочного `config.toml` (в папке `TD_DATA_DIR`):
+**Tablet app intents** (for scripted screenshots, no multi-touch needed):
+
+```powershell
+adb shell am start -n app.screenmanager/.StreamActivity --ez settings true
+adb shell am start -n app.screenmanager/.StreamActivity --ez stats true
+```
+
+Example debug `config.toml` (in the `TD_DATA_DIR` folder):
 
 ```toml
 [pc]

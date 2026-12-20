@@ -1,4 +1,4 @@
-// Tiny thread-safe logger with rotation (ТЗ: warnings+errors by default, 5 files × 1 MB).
+// Tiny thread-safe logger with rotation (warnings+errors by default, 5 files × 1 MB).
 #pragma once
 
 #include <cstdarg>

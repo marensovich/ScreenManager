@@ -1,4 +1,4 @@
-// Test mode for latency measurement (ТЗ): a fullscreen millisecond timer on the primary monitor and on the tablet's
+// Test mode for latency measurement: a fullscreen millisecond timer on the primary monitor and on the tablet's
 // monitor. Film both screens with a 240 FPS camera; the difference of the two numbers is the glass-to-glass latency.
 // Redrawn once per DWM vsync (DwmFlush) so each displayed number is the time of that refresh.
 #pragma once

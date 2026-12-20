@@ -1,4 +1,4 @@
-// Connection lifetime rules from the ТЗ ("Отключение планшета"):
+// Connection lifetime rules (tablet disconnect):
 //  * any disconnect event stops the stream immediately;
 //  * the virtual monitor is removed only after `reconnect_wait` without a new connection;
 //  * no PING from the tablet for > 2 s counts as a disconnect.

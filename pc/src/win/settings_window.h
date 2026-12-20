@@ -1,7 +1,7 @@
 // Main window opened from the tray: status, tablet, PC settings, diagnostics. Drawn with Dear ImGui on D3D11
 // in the style of GPUI / Zed (dark One theme, sidebar navigation, flat cards).
 // Everything (HWND, D3D11 device, ImGui context, fonts) exists only while the window is open:
-// ТЗ — no UI resources held in the background.
+// No UI resources held in the background.
 #pragma once
 
 #include <windows.h>

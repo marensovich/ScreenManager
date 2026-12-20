@@ -15,7 +15,7 @@ using Msg = proto::StreamParser::Message;
 
 namespace {
 constexpr uint8_t kSpeedBlocks = 3;
-constexpr uint8_t kChunksPerBlock = 16;  // 16 x 1 MiB = 16 MiB per block (ТЗ)
+constexpr uint8_t kChunksPerBlock = 16;  // 16 x 1 MiB = 16 MiB per block
 constexpr size_t kChunk = 1024 * 1024;
 constexpr double kDecodeClipSeconds = 2.0;
 constexpr uint64_t kPingTimeoutNs = 2'000'000'000ull;
@@ -393,7 +393,7 @@ std::optional<double> Session::speed_block(uint8_t id, uint8_t chunks) {
 
 bool Session::quick_check() {
     set_phase("быстрая проверка кабеля");
-    auto mbps = speed_block(100, 16);  // one 16 MiB block (ТЗ)
+    auto mbps = speed_block(100, 16);  // one 16 MiB block
     if (!mbps) return false;
     TD_LOGI("quick check: %.1f Mbit/s (saved %.1f)", *mbps, test_.link.throughput_mbps);
     return quick_check_matches(test_.link.throughput_mbps, *mbps);
@@ -441,7 +441,7 @@ bool Session::run_full_test() {
     link.throughput_mbps = median(speeds);
 
     set_phase("тест кабеля: задержка");
-    measure_rtt(link, 200);  // ТЗ: 200 PINGs (8-byte body + 8-byte header; padding to 64 B would break strict decoders)
+    measure_rtt(link, 200);  // 200 PINGs (8-byte body + 8-byte header; padding to 64 B would break strict decoders)
     TD_LOGI("link: usb=%s %.1f Mbit/s rtt p50 %.2f p99 %.2f ms", to_string(link.usb), link.throughput_mbps,
             link.rtt_p50_ms, link.rtt_p99_ms);
 
@@ -620,7 +620,7 @@ void Session::update_blank() {
     if (!streamer_) return;
     auto ls = app_.lock_state();
     bool primary = monitor_ && is_primary_monitor(monitor_->gdi_name);
-    // ТЗ: locked PC -> black tablet, unless the tablet is the primary display (then it shows the sign-in screen)
+    // Locked PC -> black tablet, unless the tablet is the primary display (then it shows the sign-in screen)
     bool blank = ls.display_off || (ls.locked && (settings_.lock == LockBehavior::AlwaysBlack || !primary));
     if (blank == blanked_) return;
     blanked_ = blank;

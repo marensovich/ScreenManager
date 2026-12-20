@@ -122,7 +122,7 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
     }
 
     override fun onStop() {
-        // ТЗ: the app being closed or hidden means "disconnected" — the PC removes the monitor after 3 s
+        // The app being closed or hidden means "disconnected" — the PC removes the monitor after 3 s
         client.stop(Proto.BYE_APP_CLOSED)
         try { unregisterReceiver(screenOff) } catch (_: Exception) {}
         vsyncOn = false
@@ -507,7 +507,7 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
         cursorView.translationY = y
     }
 
-    /** ТЗ: fixed clocks while streaming, so decode time does not jump with thermal/governor changes. */
+    /** Fixed clocks while streaming, so decode time does not jump with thermal/governor changes. */
     private fun setSustained(on: Boolean) {
         val pm = getSystemService(android.os.PowerManager::class.java)
         if (pm?.isSustainedPerformanceModeSupported != true) {

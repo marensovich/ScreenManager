@@ -189,7 +189,7 @@ Profile effective_profile(const TabletSettings& s, const SavedTest& t) {
         }
     }
     const Profile* p = t.valid && t.recommended ? find_profile(t.recommended) : nullptr;
-    if (!p) p = find_profile(2);  // 1920×1200@60 – ТЗ default
+    if (!p) p = find_profile(2);  // 1920×1200@60 – default
     Profile r = *p;
     if (s.bitrate_kbps) r.bitrate_kbps = s.bitrate_kbps;
     return r;
