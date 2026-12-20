@@ -105,8 +105,8 @@ public:
         p.Width = w;
         p.Height = h;
         p.RefreshRate = hz;
-        p.MonitorGuid = guid_from_string("tabdisplay:" + serial);
-        strncpy_s(p.DeviceName, "TabDisplay", _TRUNCATE);
+        p.MonitorGuid = guid_from_string("screenmanager:" + serial);
+        strncpy_s(p.DeviceName, "ScreenManager", _TRUNCATE);
         // Serial shows up in the EDID; keep it short and stable.
         std::string sn = serial.size() > 13 ? serial.substr(serial.size() - 13) : serial;
         strncpy_s(p.SerialNumber, sn.c_str(), _TRUNCATE);

@@ -1,5 +1,5 @@
 // Small pure-Kotlin helpers (unit-tested on the JVM).
-package app.tabdisplay
+package app.screenmanager
 
 object Nal {
     /** Offsets of Annex-B start codes (position of the first 0 of 00 00 01 / 00 00 00 01). */

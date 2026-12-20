@@ -1,4 +1,4 @@
-package app.tabdisplay
+package app.screenmanager
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

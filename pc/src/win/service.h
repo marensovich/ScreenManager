@@ -8,10 +8,13 @@
 
 namespace td::win {
 
-inline constexpr wchar_t kServiceName[] = L"TabDisplay";
+inline constexpr wchar_t kServiceName[] = L"ScreenManager";
 
-int service_entry();  // `tabdisplayd --service` (started by the SCM)
-bool service_install(std::wstring* err);
+int service_entry();  // `ScreenManager --service` (started by the SCM)
+// Registers and starts the service. autostart: start with Windows, otherwise on demand (the Start-menu shortcut
+// starts it: interactive users are allowed to start it, not to stop or reconfigure it).
+bool service_install(bool autostart, std::wstring* err);
+bool service_start();
 bool service_uninstall(std::wstring* err);
 bool service_is_installed();
 bool service_is_running();

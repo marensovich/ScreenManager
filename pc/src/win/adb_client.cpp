@@ -110,7 +110,7 @@ std::string AdbClient::version() {
 }
 
 SOCKET AdbClient::connect_server(DWORD timeout_ms) {
-    SOCKET s = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    SOCKET s = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, nullptr, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
     if (s == INVALID_SOCKET) return s;
     sockaddr_in a{};
     a.sin_family = AF_INET;

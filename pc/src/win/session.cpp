@@ -275,7 +275,8 @@ void Session::handle(const Msg& m) {
                 double p95 = s->received > 0 ? s->decode_p95_us / 1000.0 : 0.0;
                 // the 55-FPS rule of the spec is for 60 FPS profiles: scale it for 30 FPS ones
                 double fps60 = profile_.fps ? s->fps_centi / 100.0 * 60.0 / profile_.fps : s->fps_centi / 100.0;
-                if (!blanked_ && degradation_.on_stats(fps60, p95, motion)) {
+                double frame_ms = 1000.0 / (profile_.fps ? profile_.fps : 60);
+                if (!blanked_ && degradation_.on_stats(fps60, p95, motion, frame_ms)) {
                     notify(proto::NotifyLevel::Warning,
                            "Просадка FPS или медленное декодирование уже 10 с: проверьте кабель или выберите профиль "
                            "ниже",

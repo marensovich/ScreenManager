@@ -35,6 +35,16 @@ public:
     // Re-run the launch sequence (reverse + am start) for a device, e.g. after the app was closed.
     void relaunch(const std::string& serial);
 
+    // Install the APK again even if the same version is there, then launch (UI: "Переустановить приложение").
+    void reinstall(const std::string& serial);
+
+    struct DeviceInfo {
+        std::string serial;
+        std::string state;  // adb state: device, unauthorized, offline...
+        std::string app;    // what the service did with the app: "установка…", "запущено", error text
+    };
+    std::vector<DeviceInfo> device_info() const;
+
     std::vector<std::string> devices() const;
     AdbClient& adb() { return adb_; }
     uint16_t port() const { return port_; }
@@ -55,6 +65,9 @@ private:
     std::condition_variable cv_;
     std::vector<adb::DeviceEntry> current_;
     std::vector<std::string> todo_;
+    std::set<std::string> force_install_;
+    std::map<std::string, std::string> app_state_;
+    void set_app_state(const std::string& serial, std::string s);
 };
 
 }  // namespace td::win

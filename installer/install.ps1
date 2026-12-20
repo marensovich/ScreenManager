@@ -1,19 +1,19 @@
-﻿# TabDisplay: install the PC part (run as administrator).
+﻿# ScreenManager: install the PC part (run as administrator).
 #
 #   powershell -ExecutionPolicy Bypass -File installer\install.ps1 [-From pc\build\release] [-Adb <dir with adb.exe>]
 #              [-Driver <dir with SudoVDA.inf>] [-TrustDriverCert] [-NoDriver]
 #
-# Copies tabdisplayd.exe + tabdisplay.apk (+ adb) to %ProgramFiles%\TabDisplay, registers and starts the service.
+# Copies ScreenManager.exe + ScreenManager.apk (+ adb) to %ProgramFiles%\ScreenManager, registers and starts the service.
 # The service runs as SYSTEM, so it cannot see the user's own Android SDK: adb is copied next to it.
 #
-# Virtual display driver (SudoVDA): not shipped with TabDisplay. If it is not installed yet, the script installs it
+# Virtual display driver (SudoVDA): not shipped with ScreenManager. If it is not installed yet, the script installs it
 # from -Driver, or from installer\drivers\sudovda, or from an Apollo installation (%ProgramFiles%\Apollo\drivers\sudovda).
 # SudoVDA is signed with its own certificate (sudovda.cer); Windows loads the driver only if that certificate is
 # trusted (Root + TrustedPublisher). The script shows it and asks first; -TrustDriverCert answers "yes" upfront.
 param(
     [string]$From = "",
     [string]$Adb = "",
-    [string]$Dest = "$env:ProgramFiles\TabDisplay",
+    [string]$Dest = "$env:ProgramFiles\ScreenManager",
     [string]$Driver = "",
     [switch]$TrustDriverCert,
     [switch]$NoDriver
@@ -27,7 +27,7 @@ if (-not ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal
 
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $From) { $From = Join-Path $root "pc\build\release" }
-foreach ($f in @("tabdisplayd.exe", "tabdisplay.apk")) {
+foreach ($f in @("ScreenManager.exe", "ScreenManager.apk")) {
     if (-not (Test-Path (Join-Path $From $f))) { throw "Нет $f в $From — сначала соберите (tools\build-pc.ps1, tools\build-android.ps1)." }
 }
 
@@ -45,7 +45,7 @@ if (-not $Adb -or -not (Test-Path "$Adb\adb.exe")) {
     throw "adb.exe не найден. Установите Android Platform Tools и укажите -Adb <папка с adb.exe>."
 }
 
-$exe = Join-Path $Dest "tabdisplayd.exe"
+$exe = Join-Path $Dest "ScreenManager.exe"
 if (Test-Path $exe) {
     Write-Host "Останавливаю установленную версию…"
     & $exe --uninstall --quiet | Out-Null
@@ -53,7 +53,7 @@ if (Test-Path $exe) {
 }
 
 New-Item -ItemType Directory -Force $Dest, "$Dest\adb" | Out-Null
-Copy-Item (Join-Path $From "tabdisplayd.exe"), (Join-Path $From "tabdisplay.apk") $Dest -Force
+Copy-Item (Join-Path $From "ScreenManager.exe"), (Join-Path $From "ScreenManager.apk") $Dest -Force
 foreach ($f in @("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll")) {
     if (Test-Path "$Adb\$f") { Copy-Item "$Adb\$f" "$Dest\adb" -Force }
 }
@@ -94,7 +94,7 @@ function Install-SudoVda {
     switch ($LASTEXITCODE) {
         0 { Write-Host "Драйвер SudoVDA установлен." }
         3 { Write-Warning "Драйвер SudoVDA установлен, Windows просит перезагрузку." }
-        default { throw "Не удалось установить SudoVDA (код $LASTEXITCODE). Подробности: %ProgramData%\TabDisplay\logs\driver.log" }
+        default { throw "Не удалось установить SudoVDA (код $LASTEXITCODE). Подробности: %ProgramData%\ScreenManager\logs\driver.log" }
     }
 }
 if (-not $NoDriver) { Install-SudoVda }
@@ -104,5 +104,5 @@ if (-not $NoDriver) { Install-SudoVda }
 if ($LASTEXITCODE -ne 0) { Write-Warning "Профиль драйвера NVIDIA не изменён (код $LASTEXITCODE): кодирование будет медленнее." }
 
 & $exe --install --quiet
-if ($LASTEXITCODE -ne 0) { throw "Не удалось зарегистрировать службу (код $LASTEXITCODE). Подробности: %ProgramData%\TabDisplay\logs\app.log" }
-Write-Host "Готово: служба TabDisplay установлена и запущена. Подключите планшет по USB (отладка по USB включена)."
+if ($LASTEXITCODE -ne 0) { throw "Не удалось зарегистрировать службу (код $LASTEXITCODE). Подробности: %ProgramData%\ScreenManager\logs\app.log" }
+Write-Host "Готово: служба ScreenManager установлена и запущена. Подключите планшет по USB (отладка по USB включена)."

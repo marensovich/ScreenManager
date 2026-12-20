@@ -1,6 +1,6 @@
 // SudoVDA driver installation without extra tools (what Apollo does with nefconc / devcon):
 // a root-enumerated device node with hardware id root\sudomaker\sudovda in the Display class, then the driver
-// package from the INF bound to it. Needs administrator rights. The driver files are not shipped with TabDisplay.
+// package from the INF bound to it. Needs administrator rights. The driver files are not shipped with ScreenManager.
 #pragma once
 
 #include <filesystem>

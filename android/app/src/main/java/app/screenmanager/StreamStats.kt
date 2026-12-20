@@ -1,5 +1,5 @@
 // Per-frame timings and counters for STATS, the overlay and the 60-second graphs.
-package app.tabdisplay
+package app.screenmanager
 
 /**
  * One frame's path, all in tablet nanoTime (PC times converted with the PING clock offset).
@@ -51,7 +51,7 @@ class StreamStats {
 
     // per-second counters (reset by takeSecond)
     private var secReceived = 0
-    private var secRendered = 0
+    private var secReleased = 0
     private var secDropped = 0
     private var secBytes = 0L
     private var secStart = System.nanoTime()
@@ -111,12 +111,20 @@ class StreamStats {
         }
     }
 
+    /**
+     * Frame handed to the display. FPS counts these, not OnFrameRendered callbacks: on this Qualcomm/Android 11
+     * tablet the callbacks come late and not for every frame (FPS showed ~49 at a real 60), which made the PC's
+     * "low FPS for 10 s" warning fire on a healthy stream.
+     */
+    fun onReleased() {
+        synchronized(lock) { secReleased++ }
+    }
+
     fun onRendered(ptsUs: Long, renderNs: Long) {
         synchronized(lock) {
             val f = find(ptsUs) ?: return
             if (f.renderedNs != 0L) return
             f.renderedNs = renderNs
-            secRendered++
             if (f.decodedNs != 0L) presentUs.add((renderNs - f.decodedNs) / 1000)
             val t = f.totalMs()
             if (t > 0) totalUs.add((t * 1000).toLong())
@@ -139,7 +147,7 @@ class StreamStats {
     fun takeSecond(nowNs: Long): Stats {
         synchronized(lock) {
             val el = (nowNs - secStart).coerceAtLeast(1)
-            fps = secRendered * 1e9 / el
+            fps = secReleased * 1e9 / el
             kbps = secBytes * 8.0 / (el / 1e9) / 1000.0
             val s = Stats(
                 fpsCenti = (fps * 100).toInt().coerceIn(0, 65535),
@@ -149,7 +157,7 @@ class StreamStats {
                 received = secReceived.coerceAtMost(65535),
                 presentAvgUs = presentUs.mean().toLong(),
             )
-            secReceived = 0; secRendered = 0; secDropped = 0; secBytes = 0; secStart = nowNs
+            secReceived = 0; secReleased = 0; secDropped = 0; secBytes = 0; secStart = nowNs
             return s
         }
     }

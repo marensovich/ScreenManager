@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "app.tabdisplay"
+    namespace = "app.screenmanager"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.tabdisplay"
+        applicationId = "app.screenmanager"
         minSdk = 30
         targetSdk = 35
         versionCode = 1

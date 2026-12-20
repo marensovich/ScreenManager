@@ -11,7 +11,7 @@
 namespace td::win {
 
 namespace {
-const wchar_t kClass[] = L"TabDisplayLatencyTest";
+const wchar_t kClass[] = L"ScreenManagerLatencyTest";
 uint64_t g_origin_ns = 0;
 
 struct MonInfo {
@@ -97,7 +97,7 @@ LRESULT CALLBACK LatencyTestWindow::wndproc(HWND h, UINT msg, WPARAM wp, LPARAM 
 }
 
 void LatencyTestWindow::open_on(const RECT& r) {
-    HWND h = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kClass, L"TabDisplay latency test", WS_POPUP | WS_VISIBLE,
+    HWND h = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kClass, L"ScreenManager latency test", WS_POPUP | WS_VISIBLE,
                              r.left, r.top, r.right - r.left, r.bottom - r.top, nullptr, nullptr,
                              GetModuleHandleW(nullptr), nullptr);
     if (!h) return;

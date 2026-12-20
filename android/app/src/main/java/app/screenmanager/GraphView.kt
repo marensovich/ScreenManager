@@ -1,5 +1,5 @@
 // 60-second graphs: per-frame latency stacked by stage, and frame size. Drawn twice a second while visible.
-package app.tabdisplay
+package app.screenmanager
 
 import android.content.Context
 import android.graphics.Canvas

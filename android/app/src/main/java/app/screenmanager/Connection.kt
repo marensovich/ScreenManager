@@ -1,7 +1,7 @@
 // TCP connection to the PC through the `adb reverse` tunnel (localhost:27183).
 // One reader thread, no intermediate queues: VIDEO slices go from the socket straight into
 // MediaCodec input buffers (readInto), everything else is parsed in place and dispatched synchronously.
-package app.tabdisplay
+package app.screenmanager
 
 import java.io.EOFException
 import java.net.InetSocketAddress

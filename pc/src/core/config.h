@@ -67,7 +67,7 @@ struct AppConfig {
     std::string log_level = "warn";  // error | warn | info | debug
     std::string vdisplay = "sudovda";  // sudovda | none (stream an existing output, dev/prototype only)
     std::string dev_output;            // with vdisplay = "none": GDI name like \\.\DISPLAY1 (empty = primary)
-    std::string apk_package = "app.tabdisplay";
+    std::string apk_package = "app.screenmanager";
 
     std::map<std::string, TabletConfig> tablets;
 

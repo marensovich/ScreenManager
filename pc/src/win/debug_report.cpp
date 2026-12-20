@@ -49,7 +49,7 @@ fs::path make_debug_report(App& app) {
     tm lt;
     localtime_s(&lt, &t);
     wchar_t name[64];
-    wcsftime(name, 64, L"tabdisplay-report-%Y%m%d-%H%M%S", &lt);
+    wcsftime(name, 64, L"screenmanager-report-%Y%m%d-%H%M%S", &lt);
     fs::path reports = data_dir() / L"reports";
     fs::path dir = reports / name;
     std::error_code ec;
@@ -60,7 +60,7 @@ fs::path make_debug_report(App& app) {
     fs::copy_file(config_path(), dir / L"config.toml", fs::copy_options::overwrite_existing, ec);
 
     std::ostringstream si;
-    si << "TabDisplay " << TD_VERSION << "\n";
+    si << "ScreenManager " << TD_VERSION << "\n";
     si << "Windows " << windows_build() << "\n";
     si << "Worker as SYSTEM: " << (running_as_system() ? "yes" : "no") << "\n";
     si << "GPUs:\n";
@@ -83,11 +83,11 @@ fs::path make_debug_report(App& app) {
         if (auto m = adb.shell(serial, "getprop ro.build.version.release")) si << "Android: " << *m;
         if (auto m = adb.shell(serial, "getprop ro.build.version.sdk")) si << "SDK: " << *m;
         if (auto m = adb.shell(serial, "getprop ro.board.platform")) si << "SoC: " << *m;
-        if (auto m = adb.shell(serial, "dumpsys package app.tabdisplay | grep versionName")) si << "App: " << *m;
+        if (auto m = adb.shell(serial, "dumpsys package app.screenmanager | grep versionName")) si << "App: " << *m;
         fs::create_directories(dir / L"tablet-logs", ec);
         // the app keeps its logs in its external files dir (readable by adb without root)
-        adb.pull(serial, "/sdcard/Android/data/app.tabdisplay/files/logs/.", dir / L"tablet-logs");
-        if (auto lc = adb.shell(serial, "logcat -d -t 2000 -s TabDisplay:* MediaCodec:W CCodec:W ACodec:W", 20000))
+        adb.pull(serial, "/sdcard/Android/data/app.screenmanager/files/logs/.", dir / L"tablet-logs");
+        if (auto lc = adb.shell(serial, "logcat -d -t 2000 -s ScreenManager:* MediaCodec:W CCodec:W ACodec:W", 20000))
             write_file_atomic(dir / L"tablet-logs" / L"logcat.txt", *lc);
     } else {
         si << "Tablet: not connected\n";

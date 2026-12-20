@@ -1,10 +1,10 @@
-# TabDisplay protocol, version 1
+# ScreenManager protocol, version 1
 
 One TCP connection per tablet. The tablet connects to `127.0.0.1:27183`; `adb reverse tcp:27183 tcp:27183`
 forwards it to the PC service over USB. Implementations:
 
 - PC: [pc/src/core/protocol.h](../pc/src/core/protocol.h), [protocol.cpp](../pc/src/core/protocol.cpp)
-- Android: [Protocol.kt](../android/app/src/main/java/app/tabdisplay/Protocol.kt)
+- Android: [Protocol.kt](../android/app/src/main/java/app/screenmanager/Protocol.kt)
 - Simulator: [tools/fake_tablet.py](../tools/fake_tablet.py)
 
 Both sides are checked against the same golden vectors: [testvectors/vectors.txt](testvectors/vectors.txt)

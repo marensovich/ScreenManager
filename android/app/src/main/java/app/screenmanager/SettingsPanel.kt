@@ -1,7 +1,7 @@
 // Settings screen over the stream (an in-Activity panel: a second Activity would stop this one and end the stream).
 // Values live on the PC (config.toml per tablet serial); the panel shows what SETTINGS reported and sends changes back.
 // Every setting has a default, a hint and a "рекомендуется" mark; a non-recommended value asks for confirmation first.
-package app.tabdisplay
+package app.screenmanager
 
 import android.app.AlertDialog
 import android.content.Context
@@ -136,7 +136,7 @@ class SettingsPanel(
         list.addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(text("Настройки TabDisplay", 26f).apply { typeface = Typeface.DEFAULT_BOLD },
+            addView(text("Настройки ScreenManager", 26f).apply { typeface = Typeface.DEFAULT_BOLD },
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(button("Закрыть") { onClose() })
         })
@@ -273,7 +273,8 @@ class SettingsPanel(
     private fun testSummary(): String {
         val r = report
         if (r["valid"] != "1") return "Тест кабеля и декодера ещё не проводился."
-        val sb = StringBuilder("Последний тест: USB ${r["usb_mode"] ?: "?"}, канал ${r["throughput_mbps"]} Мбит/с, " +
+        val usb = (r["usb_mode"] ?: "?").let { if (it.startsWith("USB")) it else "USB $it" }
+        val sb = StringBuilder("Последний тест: $usb, канал ${r["throughput_mbps"]} Мбит/с, " +
             "RTT ${r["rtt_p50_ms"]} / ${r["rtt_p99_ms"]} мс (p99)")
         r["recommended"]?.takeIf { it != "0" }?.let { sb.append("\nРекомендуется: ${profileName(it)}") }
         for (id in 1..5) {

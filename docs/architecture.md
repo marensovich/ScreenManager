@@ -4,9 +4,9 @@
 
 ```
 services.exe
- └─ tabdisplayd.exe --service       (SYSTEM, сессия 0) — служба: держит рабочий процесс живым
-     └─ tabdisplayd.exe --worker    (SYSTEM, консольная сессия пользователя)
-          ├─ трей и окно (Win32)
+ └─ ScreenManager.exe --service       (SYSTEM, сессия 0) — служба: держит рабочий процесс живым
+     └─ ScreenManager.exe --worker    (SYSTEM, консольная сессия пользователя)
+          ├─ трей и окно (Dear ImGui + D3D11)
           ├─ DeviceManager: `adb track-devices` → install / reverse / am start
           ├─ Listener 127.0.0.1:27183 → Session на каждый планшет
           └─ Session → Streamer (захват + кодирование)
@@ -27,7 +27,7 @@ services.exe
 | `core/profile` | профили, пороги, рекомендация, детектор деградации (10 с низкого FPS или медленного декодирования) |
 | `core/config`, `core/toml` | `config.toml`: секция `[pc]`, `[tablet.<serial>]` и `[tablet.<serial>.test]` |
 | `core/log` | лог с ротацией 5 × 1 МБ; warn и выше сбрасываются на диск сразу |
-| `win/vdisplay` | SudoVDA: создание и удаление монитора по IOCTL. GUID монитора стабилен для серийника (`tabdisplay:<serial>`), поэтому Windows помнит расположение. Портрет создаётся сразу в портретном разрешении |
+| `win/vdisplay` | SudoVDA: создание и удаление монитора по IOCTL. GUID монитора стабилен для серийника (`screenmanager:<serial>`), поэтому Windows помнит расположение. Портрет создаётся сразу в портретном разрешении |
 | `win/capture` | DXGI Desktop Duplication: кадр, позиция и форма курсора, обработка `ACCESS_LOST` и смены рабочего стола |
 | `win/nvenc` | NVENC через D3D11: P1, ultra-low-latency, CBR, VBV ≈ 1 кадр, бесконечный GOP + intra refresh, 4 слайса; битрейт меняется без пересоздания |
 | `win/cursor_compositor` | впечатывание курсора в кадр (режим `video` и `hybrid` при зажатой кнопке) |
@@ -37,7 +37,7 @@ services.exe
 | `win/transport` | TCP: отдельные потоки чтения и записи, очередь видео с ограничением (не больше 2 кадров в очереди) |
 | `win/adb_client`, `win/device_manager` | поиск adb, отслеживание устройств, установка и обновление APK по versionName, reverse, запуск |
 | `win/usb_speed` | режим USB порта планшета (SuperSpeed / High / Full) через `IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX` |
-| `win/app`, `tray`, `settings_window`, `latency_test_window` | UI: трей, окно, тестовый режим (таймер на весь экран) |
+| `win/app`, `tray`, `settings_window`, `latency_test_window` | UI: трей, окно (Dear ImGui на своём D3D11-устройстве, палитра One Dark как в Zed/GPUI; кадр рисуется по вводу и по таймеру — 30 Гц на переднем плане, 1 Гц в фоне), тестовый режим (таймер на весь экран) |
 | `win/debug_report` | zip: логи ПК, логи планшета и logcat, config, сведения о системе и GPU |
 | `win/service` | служба, запуск рабочего процесса в консольной сессии |
 | `win/driver_install` | установка SudoVDA через SetupAPI: узел `root\sudomaker\sudovda` + `UpdateDriverForPlugAndPlayDevices` |
@@ -108,7 +108,11 @@ DWM кадр ─▶ AcquireNextFrame ─▶ CopyResource ─▶ NVENC (4 сла�
 3. Рекомендуется первый (самый высокий) профиль, у которого нет предупреждений: канал с запасом,
    p99 RTT в норме, p95 декодирования укладывается в кадр. Результаты сохраняются в `[tablet.<serial>.test]`.
 4. Во время стрима детектор деградации: 10 с FPS ниже 55 (при 60 FPS профиля и движении на экране)
-   или p95 декодирования выше 16 мс → уведомление с предложением выбрать профиль ниже.
+   или p95 декодирования выше 1,5 кадра (25 мс при 60 FPS) → уведомление с предложением выбрать профиль ниже.
+   FPS планшета считается по `releaseOutputBuffer`, а не по `OnFrameRenderedListener`: на Qualcomm с Android 11
+   эти колбэки приходят пачками и с пропусками (показывали ~49 при реальных 60). Время декодирования — это
+   задержка конвейера декодера (на P11 Pro ~17 мс при 1920×1200), а не пропускная способность, поэтому порог
+   «больше кадра» давал ложные уведомления.
 
 ## Память службы
 

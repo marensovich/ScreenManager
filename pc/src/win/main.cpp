@@ -1,11 +1,11 @@
-// tabdisplayd.exe
+// ScreenManager.exe
 //   --install / --uninstall   register / remove the Windows service (admin)
 //   --service                 entry point used by the SCM
 //   --worker                  the actual app (started by the service as SYSTEM in the console session)
 //   --driver-status           exit code 0 if a SudoVDA device node exists, 2 if not
 //   --driver-install <inf>    create the SudoVDA device node and install the driver from the INF (admin)
 //   --driver-remove           remove the SudoVDA device node(s) (admin)
-//   --nv-profile on|off|status NVIDIA driver profile "prefer maximum performance" for tabdisplayd.exe (admin)
+//   --nv-profile on|off|status NVIDIA driver profile "prefer maximum performance" for ScreenManager.exe (admin)
 //   --selftest [...]          capture + NVENC check without a tablet (see td_selftest)
 //   (no arguments)            run the app in the current user session (no service; sign-in screen not captured)
 #include <windows.h>
@@ -15,11 +15,13 @@
 #include <string>
 #include <vector>
 
+#include "core/config.h"
 #include "core/log.h"
 #include "win/app.h"
 #include "win/driver_install.h"
 #include "win/nv_profile.h"
 #include "win/selftest.h"
+#include "win/tray.h"
 #include "win/service.h"
 #include "win/util.h"
 
@@ -38,17 +40,27 @@ void attach_console() {
 
 void say(const std::wstring& text, bool error, bool quiet) {
     if (quiet) return;
-    MessageBoxW(nullptr, text.c_str(), L"TabDisplay", MB_OK | (error ? MB_ICONERROR : MB_ICONINFORMATION));
+    MessageBoxW(nullptr, text.c_str(), L"ScreenManager", MB_OK | (error ? MB_ICONERROR : MB_ICONINFORMATION));
+}
+
+// A second start (the Start-menu shortcut) opens the window of the copy already running, service worker included:
+// the worker's hidden window accepts the tray callback message from the user's processes (UIPI filter in App).
+bool open_running_window() {
+    HWND h = FindWindowW(L"ScreenManagerWorker", nullptr);
+    if (!h) return false;
+    AllowSetForegroundWindow(ASFW_ANY);
+    return PostMessageW(h, Tray::kCallbackMsg, 0, WM_LBUTTONDBLCLK) != FALSE;
 }
 
 int run_app(HANDLE stop_event, const char* log_name) {
     std::error_code ec;
     std::filesystem::create_directories(log_dir(), ec);
     log::init(log_dir(), log_name, log::Level::Warn);
-    HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Global\\TabDisplayWorker");
+    HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Global\\ScreenManagerWorker");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         TD_LOGW("another worker is already running");
         if (mutex) CloseHandle(mutex);
+        if (!stop_event) open_running_window();
         return 2;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -81,7 +93,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     if (has("--version")) {
         attach_console();
-        std::printf("tabdisplayd %s\n", TD_VERSION);
+        std::printf("ScreenManager %s\n", TD_VERSION);
         return 0;
     }
     if (has("--service")) {
@@ -91,15 +103,26 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return service_entry();
     }
     if (has("--install")) {
+        // --no-autostart: the installer's "start with Windows" box was cleared. Kept in config.toml too, where the
+        // settings window reads it.
+        bool autostart = !has("--no-autostart");
+        {
+            std::string cerr;
+            AppConfig cfg = AppConfig::from_toml(read_file(config_path()), &cerr);
+            cfg.autostart = autostart;
+            std::error_code ec;
+            std::filesystem::create_directories(config_path().parent_path(), ec);
+            write_file_atomic(config_path(), cfg.to_toml());
+        }
         std::wstring err;
-        bool ok = service_install(&err);
-        say(ok ? L"Служба TabDisplay установлена и запущена." : L"Не удалось установить службу: " + err, !ok, quiet);
+        bool ok = service_install(autostart, &err);
+        say(ok ? L"Служба ScreenManager установлена и запущена." : L"Не удалось установить службу: " + err, !ok, quiet);
         return ok ? 0 : 1;
     }
     if (has("--uninstall")) {
         std::wstring err;
         bool ok = service_uninstall(&err);
-        say(ok ? L"Служба TabDisplay удалена." : L"Не удалось удалить службу: " + err, !ok, quiet);
+        say(ok ? L"Служба ScreenManager удалена." : L"Не удалось удалить службу: " + err, !ok, quiet);
         return ok ? 0 : 1;
     }
     if (has("--driver-status")) {
@@ -157,8 +180,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         std::string why;
         bool ok = nv_profile_set(mode == "on", &why);
         if (!ok) TD_LOGE("NVIDIA profile %s failed: %s", mode.c_str(), why.c_str());
-        say(ok ? (mode == "on" ? L"Профиль NVIDIA: максимальная производительность для TabDisplay."
-                               : L"Профиль NVIDIA для TabDisplay удалён.")
+        say(ok ? (mode == "on" ? L"Профиль NVIDIA: максимальная производительность для ScreenManager."
+                               : L"Профиль NVIDIA для ScreenManager удалён.")
                : L"Не удалось изменить профиль NVIDIA: " + widen(why),
             !ok, quiet);
         return ok ? 0 : 1;
@@ -180,8 +203,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         HANDLE stop = worker_stop_event(false);
         return run_app(stop, "worker");
     }
-    if (service_is_running()) {
-        say(L"TabDisplay уже работает как служба: значок — в области уведомлений.", false, quiet);
+    if (open_running_window()) return 0;
+    if (service_is_installed()) {
+        // Installed without autostart, or the worker is still starting: start the service (users may) and open
+        // the window of its worker once it is up.
+        if (!service_is_running() && !service_start()) {
+            say(L"Не удалось запустить службу ScreenManager.", true, quiet);
+            return 1;
+        }
+        for (int i = 0; i < 60 && !open_running_window(); ++i) Sleep(250);
         return 0;
     }
     return run_app(nullptr, "app");

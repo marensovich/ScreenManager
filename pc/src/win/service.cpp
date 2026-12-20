@@ -1,5 +1,6 @@
 #include "service.h"
 
+#include <sddl.h>
 #include <shellapi.h>
 #include <userenv.h>
 #include <wtsapi32.h>
@@ -46,7 +47,7 @@ DWORD WINAPI ctrl_handler(DWORD ctrl, DWORD type, LPVOID, LPVOID) {
     }
 }
 
-// Start `tabdisplayd --worker` as SYSTEM in `session` on winsta0\default.
+// Start `ScreenManager --worker` as SYSTEM in `session` on winsta0\default.
 HANDLE launch_worker(DWORD session) {
     HANDLE self = nullptr, dup = nullptr;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT |
@@ -68,7 +69,7 @@ HANDLE launch_worker(DWORD session) {
         CreateEnvironmentBlock(&env, user, FALSE);
         CloseHandle(user);
     }
-    std::wstring exe = (exe_dir() / L"tabdisplayd.exe").wstring();
+    std::wstring exe = (exe_dir() / L"ScreenManager.exe").wstring();
     wchar_t self_path[MAX_PATH];
     if (GetModuleFileNameW(nullptr, self_path, MAX_PATH)) exe = self_path;
     std::wstring cmd = L"\"" + exe + L"\" --worker";
@@ -175,20 +176,21 @@ int service_entry() {
     return 0;
 }
 
-bool service_install(std::wstring* err) {
+bool service_install(bool autostart, std::wstring* err) {
     SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CREATE_SERVICE);
     if (!scm) {
         if (err) *err = L"нужны права администратора";
         return false;
     }
     std::wstring bin = L"\"" + exe_path() + L"\" --service";
-    SC_HANDLE s = CreateServiceW(scm, kServiceName, L"TabDisplay (планшет как монитор)", SERVICE_ALL_ACCESS,
-                                 SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL, bin.c_str(),
+    DWORD start_type = autostart ? SERVICE_AUTO_START : SERVICE_DEMAND_START;
+    SC_HANDLE s = CreateServiceW(scm, kServiceName, L"ScreenManager (планшет как монитор)", SERVICE_ALL_ACCESS,
+                                 SERVICE_WIN32_OWN_PROCESS, start_type, SERVICE_ERROR_NORMAL, bin.c_str(),
                                  nullptr, nullptr, nullptr, nullptr, nullptr);
     if (!s && GetLastError() == ERROR_SERVICE_EXISTS) {
         s = OpenServiceW(scm, kServiceName, SERVICE_ALL_ACCESS);
         if (s)
-            ChangeServiceConfigW(s, SERVICE_NO_CHANGE, SERVICE_AUTO_START, SERVICE_NO_CHANGE, bin.c_str(), nullptr,
+            ChangeServiceConfigW(s, SERVICE_NO_CHANGE, start_type, SERVICE_NO_CHANGE, bin.c_str(), nullptr,
                                  nullptr, nullptr, nullptr, nullptr, nullptr);
     }
     if (!s) {
@@ -205,6 +207,17 @@ bool service_install(std::wstring* err) {
     fa.cActions = 3;
     fa.lpsaActions = actions;
     ChangeServiceConfig2W(s, SERVICE_CONFIG_FAILURE_ACTIONS, &fa);
+    // The default DACL plus start (RP) for interactive users: without autostart the Start-menu shortcut,
+    // running unelevated, starts the service itself.
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPLOCRRC;;;IU)"
+            L"(A;;CCLCSWLOCRRC;;;SU)",
+            SDDL_REVISION_1, &sd, nullptr)) {
+        if (!SetServiceObjectSecurity(s, DACL_SECURITY_INFORMATION, sd))
+            TD_LOGW("service DACL: %s", last_error_str().c_str());
+        LocalFree(sd);
+    }
     bool ok = StartServiceW(s, 0, nullptr) || GetLastError() == ERROR_SERVICE_ALREADY_RUNNING;
     if (!ok && err) *err = widen(last_error_str());
     CloseServiceHandle(s);
@@ -253,6 +266,19 @@ bool service_is_running() {
     if (s) {
         SERVICE_STATUS st{};
         r = QueryServiceStatus(s, &st) && st.dwCurrentState == SERVICE_RUNNING;
+        CloseServiceHandle(s);
+    }
+    CloseServiceHandle(scm);
+    return r;
+}
+
+bool service_start() {
+    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    if (!scm) return false;
+    SC_HANDLE s = OpenServiceW(scm, kServiceName, SERVICE_START);
+    bool r = false;
+    if (s) {
+        r = StartServiceW(s, 0, nullptr) || GetLastError() == ERROR_SERVICE_ALREADY_RUNNING;
         CloseServiceHandle(s);
     }
     CloseServiceHandle(scm);
@@ -319,7 +345,7 @@ bool shell_open_as_user(const std::wstring& target) {
 }
 
 HANDLE worker_stop_event(bool create) {
-    const wchar_t* name = L"Global\\TabDisplayWorkerStop";
+    const wchar_t* name = L"Global\\ScreenManagerWorkerStop";
     if (create) return CreateEventW(nullptr, TRUE, FALSE, name);
     return OpenEventW(SYNCHRONIZE, FALSE, name);
 }

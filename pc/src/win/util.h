@@ -23,7 +23,7 @@ uint64_t now_ns();
 inline uint64_t now_us() { return now_ns() / 1000; }
 
 std::filesystem::path exe_dir();
-std::filesystem::path data_dir();  // %ProgramData%\TabDisplay
+std::filesystem::path data_dir();  // %ProgramData%\ScreenManager
 std::filesystem::path log_dir();   // data_dir()/logs
 std::filesystem::path config_path();
 

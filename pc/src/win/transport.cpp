@@ -217,7 +217,8 @@ Listener::~Listener() { stop(); }
 
 bool Listener::start(uint16_t port, std::function<void(SOCKET)> on_accept) {
     winsock_init();
-    ls_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    // not inheritable: child processes (adb) must never hold the port
+    ls_ = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, nullptr, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
     if (ls_ == INVALID_SOCKET) return false;
     BOOL excl = TRUE;
     setsockopt(ls_, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&excl), sizeof excl);
@@ -241,7 +242,9 @@ bool Listener::start(uint16_t port, std::function<void(SOCKET)> on_accept) {
             int r = select(0, &fs, nullptr, nullptr, &tv);
             if (r <= 0) continue;
             SOCKET c = accept(ls_, nullptr, nullptr);
-            if (c != INVALID_SOCKET) on_accept(c);
+            if (c == INVALID_SOCKET) continue;
+            SetHandleInformation(reinterpret_cast<HANDLE>(c), HANDLE_FLAG_INHERIT, 0);
+            on_accept(c);
         }
     });
     TD_LOGI("listening on 127.0.0.1:%u", port);

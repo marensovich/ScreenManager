@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "TabDisplay"
+rootProject.name = "ScreenManager"
 include(":app")

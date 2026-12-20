@@ -17,8 +17,8 @@ namespace td::win {
 
 namespace {
 
-constexpr wchar_t kExe[] = L"tabdisplayd.exe";
-constexpr wchar_t kProfile[] = L"TabDisplay";
+constexpr wchar_t kExe[] = L"ScreenManager.exe";
+constexpr wchar_t kProfile[] = L"ScreenManager";
 
 void copy_ustr(NvAPI_UnicodeString dst, const wchar_t* src) {
     static_assert(sizeof(NvU16) == sizeof(wchar_t));
@@ -117,7 +117,7 @@ struct Session {
     }
 };
 
-// Profile tabdisplayd.exe belongs to, or null.
+// Profile ScreenManager.exe belongs to, or null.
 NvDRSProfileHandle find_app_profile(const Api& a, NvDRSSessionHandle s) {
     NvAPI_UnicodeString name;
     copy_ustr(name, kExe);
@@ -181,7 +181,7 @@ bool nv_profile_set(bool on, std::string* why) {
             NVDRS_APPLICATION app{};
             app.version = NVDRS_APPLICATION_VER;
             copy_ustr(app.appName, kExe);
-            copy_ustr(app.userFriendlyName, L"TabDisplay");
+            copy_ustr(app.userFriendlyName, L"ScreenManager");
             st = a.CreateApplication(s.h, p, &app);
             if (st != NVAPI_OK) {
                 if (why) *why = "CreateApplication: " + a.err(st);

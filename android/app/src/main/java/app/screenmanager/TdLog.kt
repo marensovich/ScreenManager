@@ -1,7 +1,7 @@
 // File log with rotation (5 files x 1 MB), like the PC side. Default level: warnings and errors only;
 // "debug_logs" from the PC settings turns on everything. The PC pulls these files into its debug report:
-//   adb pull /sdcard/Android/data/app.tabdisplay/files/logs/.
-package app.tabdisplay
+//   adb pull /sdcard/Android/data/app.screenmanager/files/logs/.
+package app.screenmanager
 
 import android.util.Log
 import java.io.File
@@ -12,7 +12,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 object TdLog {
-    private const val TAG = "TabDisplay"
+    private const val TAG = "ScreenManager"
     private const val MAX_BYTES = 1L shl 20
     private const val FILES = 5
 

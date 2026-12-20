@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-Builds the SudoVDA virtual display driver from source, signs it with a TabDisplay certificate
+Builds the SudoVDA virtual display driver from source, signs it with a ScreenManager certificate
 and puts the package into installer\drivers\sudovda.
 
 .DESCRIPTION
 Needs Visual Studio with the "Windows Driver Kit" component, and the WDK (tested: VS 2026 + WDK 10.0.26100).
-The signing certificate is created once in CurrentUser\My ("CN=TabDisplay Driver Signing") and reused.
+The signing certificate is created once in CurrentUser\My ("CN=ScreenManager Driver Signing") and reused.
 Its private key never leaves the certificate store. Only sudovda.cer (the public part) is copied to the package;
 the installer adds it to Root and TrustedPublisher on the target PC.
 
@@ -49,7 +49,7 @@ foreach ($f in "SudoVDA.dll", "SudoVDA.inf", "sudovda.cat") {
     if (-not (Test-Path "$pkg\$f")) { throw "missing $pkg\$f" }
 }
 
-$subject = "CN=TabDisplay Driver Signing"
+$subject = "CN=ScreenManager Driver Signing"
 $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq $subject -and $_.NotAfter -gt (Get-Date).AddDays(30) -and $_.HasPrivateKey } |
     Sort-Object NotAfter -Descending | Select-Object -First 1
 if (-not $cert) {

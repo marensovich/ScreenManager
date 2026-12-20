@@ -38,6 +38,28 @@ void DeviceManager::relaunch(const std::string& serial) {
     cv_.notify_all();
 }
 
+void DeviceManager::reinstall(const std::string& serial) {
+    std::lock_guard lk(mu_);
+    force_install_.insert(serial);
+    if (std::find(todo_.begin(), todo_.end(), serial) == todo_.end()) todo_.push_back(serial);
+    cv_.notify_all();
+}
+
+void DeviceManager::set_app_state(const std::string& serial, std::string s) {
+    std::lock_guard lk(mu_);
+    app_state_[serial] = std::move(s);
+}
+
+std::vector<DeviceManager::DeviceInfo> DeviceManager::device_info() const {
+    std::lock_guard lk(mu_);
+    std::vector<DeviceInfo> r;
+    for (auto& d : current_) {
+        auto it = app_state_.find(d.serial);
+        r.push_back({d.serial, d.state, it == app_state_.end() ? std::string() : it->second});
+    }
+    return r;
+}
+
 std::vector<std::string> DeviceManager::devices() const {
     std::lock_guard lk(mu_);
     std::vector<std::string> r;
@@ -102,19 +124,32 @@ void DeviceManager::prepare_loop() {
             serial = todo_.front();
             todo_.erase(todo_.begin());
         }
-        for (int attempt = 0; attempt < 3 && !stop_; ++attempt) {
-            if (prepare(serial)) break;
-            Sleep(1000);
+        bool ok = false;
+        for (int attempt = 0; attempt < 3 && !stop_ && !ok; ++attempt) {
+            ok = prepare(serial);
+            if (!ok) Sleep(1000);
+        }
+        if (!ok && !stop_) {
+            std::lock_guard lk(mu_);
+            auto& st = app_state_[serial];
+            if (st.rfind("Ошибка", 0) != 0) st = "Ошибка: не удалось запустить приложение (см. лог)";
         }
     }
 }
 
 bool DeviceManager::prepare(const std::string& serial) {
     TD_LOGI("adb: preparing %s", serial.c_str());
+    set_app_state(serial, "Проверка приложения…");
     auto path = adb_.shell(serial, "pm path " + package_);
     if (!path) return false;
     bool installed = path->find("package:") != std::string::npos;
-    auto apk = exe_dir() / L"tabdisplay.apk";
+    bool force = false;
+    {
+        std::lock_guard lk(mu_);
+        force = force_install_.erase(serial) > 0;
+    }
+    if (force) installed = false;
+    auto apk = exe_dir() / L"ScreenManager.apk";
     std::error_code ec;
     bool have_apk = std::filesystem::exists(apk, ec);
     if (installed && have_apk) {
@@ -127,16 +162,20 @@ bool DeviceManager::prepare(const std::string& serial) {
     }
     if (!installed) {
         if (!have_apk) {
-            if (cb_.error) cb_.error("Приложение не установлено на планшете, а tabdisplay.apk не найден рядом со службой");
+            set_app_state(serial, "Ошибка: ScreenManager.apk не найден рядом со службой");
+            if (cb_.error) cb_.error("Приложение не установлено на планшете, а ScreenManager.apk не найден рядом со службой");
             return true;  // nothing to retry
         }
         TD_LOGI("installing %ls on %s", apk.c_str(), serial.c_str());
+        set_app_state(serial, "Установка приложения…");
         std::string out;
         if (!adb_.install(serial, apk, &out)) {
+            set_app_state(serial, "Ошибка установки: " + out);
             if (cb_.error) cb_.error("Не удалось установить приложение на планшет: " + out);
             return false;
         }
     }
+    set_app_state(serial, "Запуск приложения…");
     std::string err;
     if (!adb_.reverse(serial, port_, port_, &err)) {
         TD_LOGW("adb reverse failed: %s", err.c_str());
@@ -149,6 +188,7 @@ bool DeviceManager::prepare(const std::string& serial) {
         TD_LOGW("am start failed: %s", r ? r->c_str() : "(no output)");
         return false;
     }
+    set_app_state(serial, std::string("Приложение ") + TD_VERSION + " запущено");
     if (cb_.attached) cb_.attached(serial);
     return true;
 }

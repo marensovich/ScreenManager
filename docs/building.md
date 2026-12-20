@@ -17,10 +17,10 @@ powershell -ExecutionPolicy Bypass -File tools\build-pc.ps1 -Test
 
 | Файл | Что |
 |------|-----|
-| `tabdisplayd.exe` | служба / программа |
+| `ScreenManager.exe` | служба / программа |
 | `td_tests.exe` | юнит-тесты ядра: протокол (по общим векторам), H.264 (разбор и патч SPS, POC type 0 → 2), профили, TOML, config, логи |
 | `td_selftest.exe` | проверка захвата и NVENC без планшета: пишет `.h264` (`--out`, `--raw` — до перезаписи), печатает время кодирования и память (`--trim` — как в службе). Отладка перезаписи H.264: `--to-poc0 in out` (2 → 0) и `--rewrite in out` (0 → 2) |
-| `tabdisplay.apk` | кладётся сюда скриптом сборки Android; служба ставит APK из своей папки |
+| `ScreenManager.apk` | кладётся сюда скриптом сборки Android; служба ставит APK из своей папки |
 
 Пресет `core-only` собирает только ядро и тесты, без Windows-части (для проверки на других компиляторах).
 
@@ -63,7 +63,7 @@ powershell -ExecutionPolicy Bypass -File tools\build-driver.ps1
 ```
 
 Скрипт собирает драйвер (Release x64), подписывает `SudoVDA.dll` и `sudovda.cat` сертификатом
-`CN=TabDisplay Driver Signing` и кладёт пакет в `installer\drivers\sudovda` (папка в `.gitignore`).
+`CN=ScreenManager Driver Signing` и кладёт пакет в `installer\drivers\sudovda` (папка в `.gitignore`).
 Сертификат создаётся один раз в хранилище текущего пользователя (`Cert:\CurrentUser\My`), его закрытый ключ
 не экспортируется. В пакет попадает только открытая часть, `sudovda.cer`: установщик добавляет её в доверенные
 корневые и доверенные издатели на целевом ПК. Пакет, подписанный на другой машине, — с другим сертификатом.
@@ -71,6 +71,20 @@ powershell -ExecutionPolicy Bypass -File tools\build-driver.ps1
 Особенности сборки с VS 2026: в WDK 10.0.26100 есть MSBuild-задачи только для VS 2022, скрипт подставляет
 `VisualStudioVersion=17.0`; новый компилятор выдаёт предупреждения анализа в заголовках UMDF 2.25 самого WDK,
 поэтому для этой сборки отключён `/WX`.
+
+## Установщик (`tools/build-installer.ps1`)
+
+Нужен Inno Setup 6 (`winget install JRSoftware.InnoSetup`) и собранные ПК, APK и пакет драйвера. Скрипт копирует
+adb (`adb.exe`, `AdbWinApi.dll`, `AdbWinUsbApi.dll`) из Platform Tools (`ANDROID_HOME` или `sdk.dir`
+из `android\local.properties`, либо `-PlatformTools <папка>`) в `installer\adb` и компилирует
+`installer\ScreenManager.iss` в `dist\ScreenManager-<версия>-setup.exe`.
+
+Иконки (`pc\res\*.ico`, картинки мастера `installer\wizard*.bmp`, `assets\logo-1024.png`) генерируются из
+`assets\logo.svg`: `python tools\make-icons.py` (нужны Pillow и Microsoft Edge для отрисовки SVG). Значок
+приложения Android — векторный, `android\app\src\main\res\drawable\ic_*.xml`.
+
+Окно ПК использует Dear ImGui (MIT): CMake скачивает его тег `v1.93.1` с проверкой SHA-256; `-DTD_IMGUI_DIR=<папка>`
+берёт локальную копию.
 
 ## Проверка без планшета
 
@@ -88,7 +102,7 @@ python tools\fake_tablet.py --seconds 20 --png frame.png
 
 | Переменная | Действие |
 |------------|----------|
-| `TD_DATA_DIR` | папка данных вместо `%ProgramData%\TabDisplay` |
+| `TD_DATA_DIR` | папка данных вместо `%ProgramData%\ScreenManager` |
 | `TD_IGNORE_LOCK=1` | не гасить планшет при заблокированном ПК или выключенном дисплее |
 | `TD_SYNTHETIC=1` | транслировать тестовую картинку (движущаяся полоса + счётчик кадров) вместо рабочего стола; помогает, когда DWM не выдаёт кадры (дисплей выключен, ПК заблокирован, нет монитора) |
 

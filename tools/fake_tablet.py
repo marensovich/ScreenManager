@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Fake tablet: speaks protocol v1 to tabdisplayd over TCP, the way the Android app does.
+"""Fake tablet: speaks protocol v1 to ScreenManager over TCP, the way the Android app does.
 
 Lets you test the PC side end to end without a tablet or adb:
     1. config.toml:  vdisplay = "none"   (stream an existing monitor)
-    2. run tabdisplayd (no arguments) with TD_DATA_DIR pointing at that config's folder
+    2. run ScreenManager (no arguments) with TD_DATA_DIR pointing at that config's folder
     3. python tools/fake_tablet.py --seconds 10 [--png last.png]
 
 Answers the cable test (speed / ping) and the decoder test (decodes with PyAV if installed, otherwise reports

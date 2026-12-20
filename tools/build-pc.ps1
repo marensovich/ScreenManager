@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds the PC part (tabdisplayd.exe + unit tests) with MSVC + Ninja from the Visual Studio install.
+  Builds the PC part (ScreenManager.exe + unit tests) with MSVC + Ninja from the Visual Studio install.
 .PARAMETER Preset
   release | debug | core-only
 .PARAMETER Test

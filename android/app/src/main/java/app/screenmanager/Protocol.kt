@@ -1,7 +1,7 @@
-// TabDisplay wire protocol v1, tablet side. Spec: protocol/README.md; PC twin: pc/src/core/protocol.h.
+// ScreenManager wire protocol v1, tablet side. Spec: protocol/README.md; PC twin: pc/src/core/protocol.h.
 // Every message: 8-byte header {type:u8, flags:u8, reserved:u16, length:u32} little-endian + body.
 // Pure Kotlin/JVM (no Android classes) so the golden-vector test runs on the build machine.
-package app.tabdisplay
+package app.screenmanager
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

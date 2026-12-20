@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Builds the tablet app (release APK) and runs its unit tests (golden protocol vectors).
-  The APK is copied next to tabdisplayd.exe as tabdisplay.apk: the service installs/updates it over adb.
+  The APK is copied next to ScreenManager.exe as ScreenManager.apk: the service installs/updates it over adb.
 .PARAMETER SkipTests
   Build only.
 #>
@@ -36,6 +36,6 @@ try {
 $apk = Join-Path $android "app\build\outputs\apk\release\app-release.apk"
 foreach ($dir in @("pc\build\release", "pc\build\debug")) {
     $d = Join-Path $root $dir
-    if (Test-Path $d) { Copy-Item $apk (Join-Path $d "tabdisplay.apk") -Force; Write-Host "APK -> $d\tabdisplay.apk" }
+    if (Test-Path $d) { Copy-Item $apk (Join-Path $d "ScreenManager.apk") -Force; Write-Host "APK -> $d\ScreenManager.apk" }
 }
 Write-Host "APK: $apk ($([math]::Round((Get-Item $apk).Length / 1KB)) KB)"

@@ -176,7 +176,7 @@ std::string AppConfig::to_toml() const {
             }
         }
     }
-    return "# TabDisplay configuration. Edited by the service; tablet settings are changed from the tablet app.\n" +
+    return "# ScreenManager configuration. Edited by the service; tablet settings are changed from the tablet app.\n" +
            d.serialize();
 }
 

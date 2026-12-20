@@ -1,7 +1,7 @@
 // DECODE_TEST: the PC sends a 2-second test clip per candidate profile; we decode it off-screen
 // (ImageReader surface) with the same decoder and flags as the stream, one frame at a time, and report
 // the average and 95th percentile of per-frame decode latency (queue -> output), which is what the stream sees.
-package app.tabdisplay
+package app.screenmanager
 
 import android.graphics.ImageFormat
 import android.media.ImageReader

@@ -2,7 +2,7 @@
 // a hint session over the threads that receive and decode video, fed with the real per-frame work time
 // (first slice received -> frame decoded) against a target of half a frame period. The scheduler/CPU governor
 // then ramps up before decode times grow instead of after, and does not drop clocks between frames.
-package app.tabdisplay
+package app.screenmanager
 
 import android.content.Context
 import android.os.Build

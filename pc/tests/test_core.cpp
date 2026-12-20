@@ -96,6 +96,12 @@ TEST("profile: degradation monitor fires after 10 bad seconds") {
     CHECK(!m.on_stats(60, 10, true));  // recovers
     DegradationMonitor s;
     for (int i = 0; i < 20; ++i) CHECK(!s.on_stats(0, 5, false));  // static screen: low fps is fine
+    DegradationMonitor d;
+    for (int i = 0; i < 20; ++i) CHECK(!d.on_stats(60, 18, true));  // p95 18 ms at 60 FPS: pipelined, fine
+    for (int i = 0; i < 9; ++i) CHECK(!d.on_stats(60, 26, true));
+    CHECK(d.on_stats(60, 26, true));  // > 1.5 frames for 10 s
+    DegradationMonitor h;
+    for (int i = 0; i < 20; ++i) CHECK(!h.on_stats(60, 40, true, 1000.0 / 30));  // 30 FPS profile: 50 ms limit
 }
 
 // ---------------------------------------------------------------- stats

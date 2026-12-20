@@ -64,11 +64,16 @@ std::optional<uint8_t> recommend(const LinkTest& t, uint16_t screen_w, uint16_t 
 // Profiles that should get a decode test: fit the screen and pass the cable thresholds.
 std::vector<uint8_t> decode_candidates(const LinkTest& t, uint16_t screen_w, uint16_t screen_h);
 
-// Runtime watchdog (ТЗ: "если 10 с подряд FPS ниже 55 или p95 декодирования выше 16 мс")
+// Runtime watchdog (ТЗ: "если 10 с подряд FPS ниже 55 или p95 декодирования выше 16 мс").
+// The decode threshold is 1.5 frame periods, not a flat 16 ms: the tablet measures decode time from the first
+// slice queued to the output buffer, i.e. latency, and a pipelined decoder keeps 60 FPS with p95 ~16-18 ms
+// (Snapdragon 730G at 1920x1200). Only a decoder slower than ~1.5 frames really falls behind.
 class DegradationMonitor {
 public:
-    // feed once per second from STATS; returns true exactly once when the condition has held for 10 s.
-    bool on_stats(double fps, double decode_p95_ms, bool streaming_motion);
+    static constexpr double kDecodeFrames = 1.5;
+    // feed once per second from STATS; fps is scaled to a 60 FPS profile, frame_ms is the profile's frame period.
+    // Returns true exactly once when the condition has held for 10 s.
+    bool on_stats(double fps, double decode_p95_ms, bool streaming_motion, double frame_ms = 1000.0 / 60);
     void reset() { bad_seconds_ = 0; fired_ = false; }
 
 private:

@@ -1,4 +1,4 @@
-// TabDisplay wire protocol (PC side). Spec: protocol/README.md
+// ScreenManager wire protocol (PC side). Spec: protocol/README.md
 // Every message: 8-byte header {type:u8, flags:u8, reserved:u16, length:u32} little-endian + body.
 #pragma once
 

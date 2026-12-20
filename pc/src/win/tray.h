@@ -25,7 +25,7 @@ private:
     HWND owner_ = nullptr;
     HICON icons_[3] = {};
     State state_ = State::Idle;
-    std::wstring tip_ = L"TabDisplay";
+    std::wstring tip_ = L"ScreenManager";
     bool added_ = false;
 };
 

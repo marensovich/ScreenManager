@@ -120,8 +120,8 @@ std::optional<uint8_t> recommend(const LinkTest& t, uint16_t sw, uint16_t sh) {
     return std::nullopt;
 }
 
-bool DegradationMonitor::on_stats(double fps, double p95, bool motion) {
-    bool bad = (motion && fps < 55.0) || p95 > 16.0;
+bool DegradationMonitor::on_stats(double fps, double p95, bool motion, double frame_ms) {
+    bool bad = (motion && fps < 55.0) || p95 > kDecodeFrames * frame_ms;
     bad_seconds_ = bad ? bad_seconds_ + 1 : 0;
     if (bad_seconds_ >= 10 && !fired_) {
         fired_ = true;

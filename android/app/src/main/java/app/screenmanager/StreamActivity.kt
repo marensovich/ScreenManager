@@ -1,7 +1,7 @@
 // The one Activity: full-screen SurfaceView with the decoded stream, cursor overlay, blanking, statistics,
 // graphs and settings. Started by the PC with
-//   am start -n app.tabdisplay/.StreamActivity --ez fromPc true --es serial <adb serial>
-package app.tabdisplay
+//   am start -n app.screenmanager/.StreamActivity --ez fromPc true --es serial <adb serial>
+package app.screenmanager
 
 import android.app.Activity
 import android.content.BroadcastReceiver
@@ -12,6 +12,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -44,10 +45,11 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
     private lateinit var cursorLayer: CursorLayer
     private var cursorBitmap: Bitmap? = null
     private lateinit var statsView: TextView
-    private lateinit var statusBox: LinearLayout
+    private lateinit var statusBox: FrameLayout
     private lateinit var statusText: TextView
     private lateinit var blankView: View
     private lateinit var banner: TextView
+    private lateinit var hintView: TextView
     private lateinit var graphView: GraphView
     private lateinit var settingsPanel: SettingsPanel
 
@@ -106,6 +108,8 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
         if (serial.isEmpty()) serial = prefs.getString("serial", "") ?: ""
         // am start ... --ez settings true: open the settings panel (diagnostics, no multi-touch needed)
         if (i.getBooleanExtra("settings", false)) main.post { if (::settingsPanel.isInitialized) showSettings(true) }
+        // --ez stats true|false: statistics overlay for this session, like the three-finger double tap
+        if (i.hasExtra("stats")) { val on = i.getBooleanExtra("stats", false); main.post { if (::statsView.isInitialized) setStats(on) } }
     }
 
     override fun onStart() {
@@ -134,6 +138,16 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
         client.quit()
         TdLog.flush()
         super.onDestroy()
+    }
+
+    @Deprecated("Activity API; OnBackInvokedDispatcher needs API 33")
+    override fun onBackPressed() {
+        // Back closes an open panel instead of leaving the app (and dropping the stream)
+        when {
+            settingsPanel.visibility == View.VISIBLE -> showSettings(false)
+            graphView.visibility == View.VISIBLE -> graphView.visibility = View.GONE
+            else -> @Suppress("DEPRECATION") super.onBackPressed()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -168,6 +182,12 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    /** Translucent grey plate under service text, so it reads on any picture. */
+    private fun plate(alpha: Int = 190) = GradientDrawable().apply {
+        setColor(Color.argb(alpha, 0x30, 0x32, 0x38))
+        cornerRadius = dp(10).toFloat()
+    }
+
     private fun buildUi() {
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         surfaceView = SurfaceView(this).apply { holder.addCallback(this@StreamActivity) }
@@ -188,8 +208,8 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
             setTextColor(Color.WHITE)
             textSize = 13f
             typeface = Typeface.MONOSPACE
-            setBackgroundColor(Color.argb(170, 0, 0, 0))
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = plate()
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             visibility = View.GONE
         }
         root.addView(statsView, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
@@ -200,20 +220,34 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
             setTextColor(Color.WHITE); textSize = 22f; gravity = Gravity.CENTER
         }
         val hint = TextView(this).apply {
+            hintView = this
             setTextColor(Color.GRAY); textSize = 14f; gravity = Gravity.CENTER
+            maxWidth = dp(620)
             text = "Подключите планшет к ПК кабелем USB — монитор появится автоматически.\n" +
                 "Поверх картинки: долгое касание тремя пальцами — настройки, двойное — статистика."
             setPadding(0, dp(12), 0, dp(20))
         }
-        statusBox = LinearLayout(this).apply {
+        hint.setTextColor(Color.rgb(0xC8, 0xCC, 0xD4))
+        val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            addView(statusText)
-            addView(hint)
+            background = plate()
+            setPadding(dp(32), dp(24), dp(32), dp(20))
+            // explicit WRAP_CONTENT: LinearLayout's default MATCH_PARENT would squeeze the text to the button's width
+            addView(statusText, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(hint, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(Button(this@StreamActivity).apply {
                 text = "Настройки"; isAllCaps = false
                 setOnClickListener { showSettings(true) }
             }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        }
+        // Opaque black: when the PC goes away the SurfaceView keeps its last frame, which must not stay on screen.
+        statusBox = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            isClickable = true
+            addView(card, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER).apply {
+                setMargins(dp(24), dp(24), dp(24), dp(24))
+            })
         }
         root.addView(statusBox, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
@@ -223,6 +257,7 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
         banner = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 16f
             setPadding(dp(16), dp(12), dp(16), dp(12))
+            maxWidth = dp(720)
             visibility = View.GONE
             setOnClickListener { visibility = View.GONE }
         }
@@ -376,6 +411,7 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
             StreamClient.State.Testing -> "${detail.ifEmpty { "Проверка" }}…"
             StreamClient.State.Streaming -> "Запуск изображения…"
         }
+        hintView.visibility = if (state == StreamClient.State.Waiting || state == StreamClient.State.Closed) View.VISIBLE else View.GONE
         if (state == StreamClient.State.Waiting) setBlank(false)
         updateStatusBox()
         if (settingsPanel.visibility == View.VISIBLE) settingsPanel.update(client.settings, client.testReport)
@@ -502,11 +538,14 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
 
     override fun onNotify(n: Notify) {
         banner.text = n.text
-        banner.setBackgroundColor(when (n.level) {
-            0 -> Color.argb(230, 0x15, 0x65, 0xC0)
-            1 -> Color.argb(230, 0xE6, 0x51, 0x00)
-            else -> Color.argb(230, 0xC6, 0x28, 0x28)
-        })
+        banner.background = GradientDrawable().apply {
+            setColor(when (n.level) {
+                0 -> Color.argb(225, 0x1F, 0x4E, 0x8C)
+                1 -> Color.argb(225, 0x9A, 0x5B, 0x12)
+                else -> Color.argb(225, 0xA3, 0x2E, 0x34)
+            })
+            cornerRadius = dp(10).toFloat()
+        }
         banner.visibility = View.VISIBLE
         main.removeCallbacks(hideBanner)
         main.postDelayed(hideBanner, 8000)

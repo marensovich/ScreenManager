@@ -1,6 +1,6 @@
 // Tablet side of a session: connects to the PC, answers tests, feeds the decoder, reports timings.
 // Reconnects while the Activity is started; the PC decides everything else (profile, settings, blanking).
-package app.tabdisplay
+package app.screenmanager
 
 import android.os.Handler
 import android.os.Looper

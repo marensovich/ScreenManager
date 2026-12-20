@@ -9,6 +9,7 @@
 #include <fstream>
 #include <sstream>
 #include <thread>
+#include <vector>
 
 #pragma comment(lib, "avrt.lib")
 
@@ -73,11 +74,11 @@ std::filesystem::path exe_dir() {
 std::filesystem::path data_dir() {
     PWSTR p = nullptr;
     std::filesystem::path out;
-    // TD_DATA_DIR overrides %ProgramData%\TabDisplay (tests, portable runs)
+    // TD_DATA_DIR overrides %ProgramData%\ScreenManager (tests, portable runs)
     if (const wchar_t* env = _wgetenv(L"TD_DATA_DIR"); env && *env) {
         out = env;
     } else if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramData, 0, nullptr, &p))) {
-        out = std::filesystem::path(p) / L"TabDisplay";
+        out = std::filesystem::path(p) / L"ScreenManager";
         CoTaskMemFree(p);
     } else {
         out = exe_dir() / L"data";
@@ -96,15 +97,28 @@ ProcessResult run_process(const std::wstring& cmdline, DWORD timeout_ms) {
     HANDLE rd = nullptr, wr = nullptr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) return r;
     SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
-    STARTUPINFOW si{sizeof si};
-    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;
-    si.hStdOutput = wr;
-    si.hStdError = wr;
-    si.hStdInput = nullptr;
+    // Only the pipe is inherited. Without the list the child gets every inheritable handle of this process, and
+    // `adb start-server` outlives us: it kept our listening socket, so the next start found port 27183 taken.
+    SIZE_T attr_size = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_size);
+    std::vector<char> attr_buf(attr_size);
+    auto* attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_buf.data());
+    bool have_list = InitializeProcThreadAttributeList(attrs, 1, 0, &attr_size) &&
+                     UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &wr, sizeof wr, nullptr,
+                                               nullptr);
+    STARTUPINFOEXW si{};
+    si.StartupInfo.cb = sizeof si;
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.StartupInfo.wShowWindow = SW_HIDE;
+    si.StartupInfo.hStdOutput = wr;
+    si.StartupInfo.hStdError = wr;
+    si.StartupInfo.hStdInput = nullptr;
+    si.lpAttributeList = have_list ? attrs : nullptr;
     PROCESS_INFORMATION pi{};
     std::wstring cmd = cmdline;
-    BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    DWORD flags = CREATE_NO_WINDOW | (have_list ? EXTENDED_STARTUPINFO_PRESENT : 0);
+    BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, flags, nullptr, nullptr, &si.StartupInfo, &pi);
+    if (have_list) DeleteProcThreadAttributeList(attrs);
     CloseHandle(wr);
     if (!ok) {
         CloseHandle(rd);

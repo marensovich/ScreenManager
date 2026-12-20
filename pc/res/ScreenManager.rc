@@ -1,0 +1,35 @@
+#pragma code_page(65001)
+#include <winres.h>
+
+1 RT_MANIFEST "ScreenManager.manifest"
+
+// tools/make-icons.py: 1 = application, 2-4 = tray (idle / connected / error)
+1 ICON "ScreenManager.ico"
+2 ICON "tray_idle.ico"
+3 ICON "tray_ok.ico"
+4 ICON "tray_err.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK 0x3fL
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041904B0"
+        BEGIN
+            VALUE "CompanyName", "ScreenManager"
+            VALUE "FileDescription", "ScreenManager: планшет как USB-монитор"
+            VALUE "FileVersion", "1.0.0"
+            VALUE "ProductName", "ScreenManager"
+            VALUE "ProductVersion", "1.0.0"
+            VALUE "OriginalFilename", "ScreenManager.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x419, 1200
+    END
+END

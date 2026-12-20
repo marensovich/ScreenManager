@@ -318,7 +318,7 @@ void App::record_stream() {
         std::lock_guard lk(sess_mu_);
         if (session_) base = session_->record(10.0);
     }
-    if (base.empty()) tray_.balloon(L"TabDisplay", L"Стрим не идёт: записывать нечего", true);
+    if (base.empty()) tray_.balloon(L"ScreenManager", L"Стрим не идёт: записывать нечего", true);
     else tray_.balloon(L"Запись потока", L"Пишутся следующие 10 с: " + base + L".h264 / .csv", false);
 }
 
@@ -365,7 +365,7 @@ void App::show_menu() {
     std::wstring head = widen(status_text());
     AppendMenuW(m, MF_STRING | MF_GRAYED, 0, head.c_str());
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(m, MF_STRING, ID_OPEN, L"Открыть окно TabDisplay…");
+    AppendMenuW(m, MF_STRING, ID_OPEN, L"Открыть окно ScreenManager…");
     UINT live = s.active ? MF_STRING : MF_STRING | MF_GRAYED;
     AppendMenuW(m, live, ID_RETEST, L"Повторить тест кабеля и декодера");
     AppendMenuW(m, live, ID_RESTART_STREAM, L"Перезапустить стрим");
@@ -422,7 +422,7 @@ void App::on_timer() {
     tray_.set_state(st == TrayStatus::Error       ? Tray::State::Error
                     : st == TrayStatus::Connected ? Tray::State::Connected
                                                   : Tray::State::Idle,
-                    L"TabDisplay — " + widen(status_text()));
+                    L"ScreenManager — " + widen(status_text()));
 }
 
 LRESULT CALLBACK App::wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
@@ -489,7 +489,7 @@ LRESULT App::handle(UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_NOTIFY_TEXT: {
             std::unique_ptr<NotifyText> n(reinterpret_cast<NotifyText*>(lp));
-            tray_.balloon(L"TabDisplay", n->text, n->warning);
+            tray_.balloon(L"ScreenManager", n->text, n->warning);
             on_timer();
             return 0;
         }
@@ -521,10 +521,10 @@ int App::run(HANDLE stop_event) {
     WNDCLASSEXW wc{sizeof wc};
     wc.lpfnWndProc = &App::wndproc;
     wc.hInstance = inst;
-    wc.lpszClassName = L"TabDisplayWorker";
+    wc.lpszClassName = L"ScreenManagerWorker";
     RegisterClassExW(&wc);
     // A hidden top-level window (not HWND_MESSAGE): session and power broadcasts are not sent to message-only windows.
-    CreateWindowExW(WS_EX_TOOLWINDOW, wc.lpszClassName, L"TabDisplay", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst,
+    CreateWindowExW(WS_EX_TOOLWINDOW, wc.lpszClassName, L"ScreenManager", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst,
                     this);
     if (!hwnd_) {
         TD_LOGE("cannot create window: %s", last_error_str().c_str());
@@ -547,7 +547,7 @@ int App::run(HANDLE stop_event) {
         auto st = nv_profile_state(&why);
         if (st == NvProfileState::On) TD_LOGI("NVIDIA profile: prefer maximum performance");
         else if (st == NvProfileState::Off)
-            TD_LOGW("NVIDIA profile: power management is adaptive, encoding is slower (tabdisplayd.exe --nv-profile on "
+            TD_LOGW("NVIDIA profile: power management is adaptive, encoding is slower (ScreenManager.exe --nv-profile on "
                     "as administrator)%s%s", why.empty() ? "" : ": ", why.c_str());
     }
 

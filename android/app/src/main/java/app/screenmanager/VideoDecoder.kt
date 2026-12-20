@@ -1,7 +1,7 @@
 // MediaCodec decoder for the stream: output straight to the SurfaceView's Surface.
 // Input is fed on the network thread slice by slice (BUFFER_FLAG_PARTIAL_FRAME when the decoder supports it),
 // output is released for rendering immediately; if a newer frame is already waiting, the older one is dropped.
-package app.tabdisplay
+package app.screenmanager
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -315,6 +315,7 @@ class VideoDecoder(
                 // stale ones, the decoder runs out of output buffers and 4-7 frames pile up inside it
                 // (Lenovo P11 Pro: 116 -> 61 ms capture-to-screen, drops 31% -> 1%).
                 c.releaseOutputBuffer(idx, System.nanoTime())
+                stats.onReleased()
                 if (!gotFirst) { gotFirst = true; onFirstFrame() }
             }
         } catch (e: IllegalStateException) {

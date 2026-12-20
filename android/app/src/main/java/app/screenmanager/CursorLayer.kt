@@ -6,7 +6,7 @@
 // below the window's views such as the stats panel). That SurfaceView never gets a buffer of its own, so it costs
 // nothing in composition; it only provides an unscaled parent (the video SurfaceView uses setFixedSize, and on
 // some Android versions children inherit the parent's buffer scaling).
-package app.tabdisplay
+package app.screenmanager
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -44,7 +44,7 @@ class CursorLayer(context: Context, private val onReady: (Boolean) -> Unit) : Su
     override fun surfaceCreated(holder: SurfaceHolder) {
         try {
             val c = SurfaceControl.Builder()
-                .setName("tabdisplay-cursor")
+                .setName("screenmanager-cursor")
                 .setParent(host.surfaceControl)
                 .setBufferSize(1, 1)
                 .setFormat(PixelFormat.RGBA_8888)
