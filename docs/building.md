@@ -58,10 +58,10 @@ $env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=D:\path\to\android\.gradle
 
 Requires Visual Studio with the "Windows Driver Kit" component (`Component.Microsoft.Windows.DriverKit`) and the WDK
 (tested: VS 2026 + WDK 10.0.26100). Sources: https://github.com/SudoMaker/SudoVDA (MIT); by default the script looks
-for them in `..\ext\SudoVDA` next to the repository.
+for them in `ext\SudoVDA` inside the repository (git-ignored).
 
 ```powershell
-git clone https://github.com/SudoMaker/SudoVDA ..\ext\SudoVDA
+git clone https://github.com/SudoMaker/SudoVDA ext\SudoVDA
 powershell -ExecutionPolicy Bypass -File tools\build-driver.ps1
 ```
 

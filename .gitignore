@@ -16,6 +16,8 @@
 # Installer inputs copied from Android Platform Tools
 /installer/adb/
 /installer/drivers/
+# SudoVDA sources for tools/build-driver.ps1
+/ext/
 # Python
 __pycache__/
 *.pyc

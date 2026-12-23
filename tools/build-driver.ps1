@@ -10,10 +10,10 @@ Its private key never leaves the certificate store. Only sudovda.cer (the public
 the installer adds it to Root and TrustedPublisher on the target PC.
 
 .PARAMETER Source
-SudoVDA checkout (https://github.com/SudoMaker/SudoVDA). Default: ..\ext\SudoVDA next to the repository.
+SudoVDA checkout (https://github.com/SudoMaker/SudoVDA). Default: ext\SudoVDA in the repository (git-ignored).
 #>
 param(
-    [string]$Source = (Join-Path $PSScriptRoot "..\..\ext\SudoVDA"),
+    [string]$Source = (Join-Path $PSScriptRoot "..\ext\SudoVDA"),
     [string]$Configuration = "Release"
 )
 $ErrorActionPreference = "Stop"
