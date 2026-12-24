@@ -304,6 +304,8 @@ void Session::handle(const Msg& m) {
                 if (streaming_ && (ch.profile_changed || ch.display_changed)) start_stream(true);
                 else if (streaming_ && ch.encoder_changed) start_stream(false);
                 update_blank();
+                if (!settings_.touch) touch_.stop();
+                else if (streaming_ && !blanked_ && ch.touch_changed) touch_.start(monitor_->gdi_name);
             }
             break;
         case MsgType::Command:
@@ -325,7 +327,10 @@ void Session::handle(const Msg& m) {
             }
             break;
         case MsgType::Touch:
-            break;  // reserved (input after 1.0)
+            if (settings_.touch && streaming_ && !blanked_) {
+                if (auto t = proto::decode_touch(body(m))) touch_.push(*t);
+            }
+            break;
         default:
             TD_LOGD("unexpected %s", proto::to_string(m.header.type));
             break;
@@ -590,6 +595,7 @@ bool Session::start_stream(bool recreate_monitor) {
     c.csd = streamer_->sequence_header();
     conn_.send_control(proto::encode(c));
     streaming_ = true;
+    if (settings_.touch) touch_.start(monitor_->gdi_name);
     degradation_.reset();
     {
         std::lock_guard lk(snap_mu_);
@@ -608,6 +614,7 @@ bool Session::start_stream(bool recreate_monitor) {
 }
 
 void Session::stop_stream() {
+    touch_.stop();
     if (streamer_) {
         streamer_->stop();
         std::lock_guard lk(snap_mu_);
@@ -626,6 +633,9 @@ void Session::update_blank() {
     blanked_ = blank;
     conn_.send_control(proto::encode_blank(blank));
     streamer_->set_paused(blank);
+    // a finger that was down when the screen went black must not stay pressed
+    if (blank) touch_.stop();
+    else if (settings_.touch && streaming_) touch_.start(monitor_->gdi_name);
     {
         std::lock_guard lk(snap_mu_);
         snap_.blanked = blank;

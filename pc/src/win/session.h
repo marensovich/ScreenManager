@@ -16,6 +16,7 @@
 #include "core/profile.h"
 #include "core/stats.h"
 #include "streamer.h"
+#include "touch_input.h"
 #include "transport.h"
 #include "vdisplay.h"
 
@@ -102,6 +103,7 @@ private:
     std::optional<GpuContext> gpu_;
     std::unique_ptr<Streamer> streamer_;
     std::optional<MonitorHandle> monitor_;
+    TouchInput touch_;
     Profile profile_{};
     ClockSync clock_;
     DegradationMonitor degradation_;

@@ -13,7 +13,7 @@
 
 ## Установка
 
-Запустите `ScreenManager-1.0.0-setup.exe` (нужны права администратора). В мастере одна настройка — «Запускать
+Запустите `ScreenManager-1.1.0-setup.exe` (нужны права администратора). В мастере одна настройка — «Запускать
 ScreenManager вместе с Windows»:
 
 - **включено** (по умолчанию): служба стартует с системой и сама подхватывает планшет, как только его подключили;
@@ -37,7 +37,7 @@ ScreenManager вместе с Windows»:
 Драйвер для ADB по USB не нужен: Android 11+ сообщает Windows, что интерфейс отладки работает через WinUSB,
 и Windows подключает свой `winusb.inf` (проверено на Lenovo Tab P11 Pro).
 
-Тихая установка: `ScreenManager-1.0.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES [/MERGETASKS=!autostart]`.
+Тихая установка: `ScreenManager-1.1.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES [/MERGETASKS=!autostart]`.
 При обновлении настройки и результаты тестов сохраняются.
 
 **Удаление** («Приложения» Windows или `unins000.exe`) убирает службу, профиль NVIDIA, устройство виртуального

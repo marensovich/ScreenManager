@@ -218,6 +218,14 @@ bool AdbClient::install(const std::string& serial, const fs::path& apk, std::str
     return ok;
 }
 
+bool AdbClient::uninstall(const std::string& serial, const std::string& package) {
+    if (exe_.empty()) return false;
+    auto r = run_process(quote(exe_) + L" -s " + widen(serial) + L" uninstall " + widen(package), 60000);
+    bool ok = r.exit_code == 0 && r.output.find("Success") != std::string::npos;
+    if (!ok) TD_LOGW("adb uninstall failed: %s", r.output.c_str());
+    return ok;
+}
+
 bool AdbClient::pull(const std::string& serial, const std::string& remote, const fs::path& local) {
     if (exe_.empty()) return false;
     auto r = run_process(quote(exe_) + L" -s " + widen(serial) + L" pull " + widen(remote) + L" " + quote(local), 60000);

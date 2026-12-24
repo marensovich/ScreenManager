@@ -131,7 +131,7 @@ class Connection(private val sink: Sink) {
             }
             true
         } catch (e: Exception) {
-            TdLog.w("send failed: ${e.message}")
+            TdLog.w("send failed: $e")
             close()
             false
         }

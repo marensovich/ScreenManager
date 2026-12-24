@@ -2,6 +2,8 @@
 // without a tablet or the virtual display driver.
 //   td_selftest --to-poc0 IN.h264 OUT.h264   (debug: POC type 2 -> 0, to test --rewrite on real streams)
 //   td_selftest --rewrite IN.h264 OUT.h264   (offline: run the low-latency H.264 rewriter over a file)
+//   td_selftest --touch                      (inject touches and a pen into a small window of its own)
+//   td_selftest --touch-window SECONDS       (only show that window and print the pointer input it gets)
 //   td_selftest [--output \\.\DISPLAY1] [--seconds 3] [--out file.h264] [--kbps 25000] [--slices 4] [--gpu NVIDIA] [--motion]
 #include <cstdio>
 #include <cstdlib>
@@ -13,6 +15,7 @@
 #include "core/h264.h"
 
 #include "win/selftest.h"
+#include "win/touch_selftest.h"
 #include "win/util.h"
 
 int main(int argc, char** argv) {
@@ -41,6 +44,8 @@ int main(int argc, char** argv) {
         std::printf("rewrite: %zu -> %zu bytes, poc2 %s\n", data.size(), out->size(), rw.poc2_active() ? "on" : "off");
         return 0;
     }
+    if (argc == 2 && std::strcmp(argv[1], "--touch") == 0) return td::win::run_touch_selftest(0);
+    if (argc == 3 && std::strcmp(argv[1], "--touch-window") == 0) return td::win::run_touch_selftest(std::atof(argv[2]));
     td::win::SelftestOptions o;
     for (int i = 1; i < argc; ++i) {
         auto arg = [&](const char* name) { return std::strcmp(argv[i], name) == 0 && i + 1 < argc; };

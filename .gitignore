@@ -24,3 +24,9 @@ __pycache__/
 
 # Техническое задание (локально, не публикуется)
 /ТЗ*.md
+
+# Signing keys never go into the repository
+*.p12
+*.jks
+*.keystore
+signing.properties

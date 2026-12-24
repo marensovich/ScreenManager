@@ -37,6 +37,7 @@ public:
     bool reverse_remove_all(const std::string& serial);
 
     bool install(const std::string& serial, const std::filesystem::path& apk, std::string* output = nullptr);
+    bool uninstall(const std::string& serial, const std::string& package);
     bool pull(const std::string& serial, const std::string& remote, const std::filesystem::path& local);
 
 private:

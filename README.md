@@ -80,6 +80,9 @@ debug report (a zip with PC and tablet logs and system info), logs folder.
 cable and decoder test results; *Settings* — autostart, GPU, port, reconnect wait, adb path, log level;
 *Diagnostics* — tray actions and settings reset.
 
+**Touch:** the tablet works as a Windows touch screen: one or two fingers and a stylus with pressure. Windows started as
+administrator, UAC prompts and the sign-in screen ignore it. Switched off in the tablet settings.
+
 **Tablet:** three-finger double tap — statistics overlay; three-finger long press — settings: profile, resolution,
 bitrate, codec, refresh rate, orientation, cursor mode, vsync alignment, decoder and encoder options, PC lock behaviour,
 graphs, test mode, reset. Recommended values are marked; picking another value shows what it affects.

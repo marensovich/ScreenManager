@@ -13,7 +13,7 @@ The service installs the tablet app over ADB on the first connection.
 
 ## Installation
 
-Run `ScreenManager-1.0.0-setup.exe` (administrator rights needed). The wizard has one option, "Start ScreenManager
+Run `ScreenManager-1.1.0-setup.exe` (administrator rights needed). The wizard has one option, "Start ScreenManager
 with Windows":
 
 - **on** (default): the service starts with the system and picks the tablet up as soon as it is connected;
@@ -37,7 +37,7 @@ What the installer does:
 No ADB USB driver is needed: Android 11+ tells Windows that its debugging interface uses WinUSB, and Windows
 binds its own `winusb.inf` (verified with a Lenovo Tab P11 Pro).
 
-Silent install: `ScreenManager-1.0.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES [/MERGETASKS=!autostart]`.
+Silent install: `ScreenManager-1.1.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES [/MERGETASKS=!autostart]`.
 Upgrading keeps the settings and saved test results.
 
 **Uninstalling** (Windows "Apps" or `unins000.exe`) removes the service, the NVIDIA profile, the virtual display

@@ -52,11 +52,13 @@ Direction: T→P tablet to PC, P→T PC to tablet.
 | 0x60 | PING               | both | `u64 t_ns` (sender clock) |
 | 0x61 | PONG               | both | `u64 orig_ns` (echo), `u64 peer_ns` (responder clock) |
 | 0x70 | BYE                | both | `u8 reason`: 0 unknown, 1 cable, 2 app closed, 3 screen off, 4 service stopped, 5 protocol error, 6 timeout |
-| 0x80 | TOUCH              | T→P  | reserved, not sent in 1.0: `u8 action`, `u8 pointer`, `u16 x`, `u16 y`, `u16 pressure` |
+| 0x80 | TOUCH              | T→P  | `u8 action`, `u8 pointer`, `u16 x`, `u16 y` (0…65535 across the image), `u16 pressure` (0…1024). Since 1.1, see below |
 
 Decoder `flags`: bit0 hardware, bit1 `FEATURE_LowLatency`, bit2 `FEATURE_PartialFrame`. Codec: 0 H.264, 1 HEVC.
 CONFIG `decoder_flags`: bit0 set `KEY_LOW_LATENCY`, bit1 Qualcomm `vendor.qti-ext-dec-low-latency`,
 bit2 feed each slice to the decoder as it arrives (`BUFFER_FLAG_PARTIAL_FRAME`).
+TOUCH `action`: low 4 bits 0 down, 1 move, 2 up, 3 cancel; bit 4 stylus (otherwise a finger); bit 7 the next TOUCH
+belongs to the same frame (several fingers moved at once). Only contacts that changed are sent; the PC keeps the rest.
 VIDEO `frame_flags`: bit0 IDR (the access unit starts with SPS+PPS), bit1 the cursor is drawn into the image.
 
 ## Session
@@ -112,6 +114,7 @@ Values are strings. The tablet sends only the keys that changed; the PC answers 
 | `slices` | `1`, `2`, `4`, `8` | slices per frame |
 | `intra_refresh` | `1`/`0` | intra refresh instead of periodic IDR |
 | `vbv_frames` | `1`…`4` | VBV size in frames |
+| `touch` | `1`/`0` | touches and stylus of the tablet act in Windows |
 | `lock` | `auto`, `black` | locked PC: black screen / sign-in screen when the tablet is the only monitor; always black |
 | `blank_brightness` | `0`…`100` | brightness of the black screen, % |
 | `stats_overlay`, `debug_logs` | `1`/`0` | statistics over the image; DEBUG logs on the tablet |

@@ -21,7 +21,7 @@ powershell -ExecutionPolicy Bypass -File tools\build-pc.ps1 -Test
 |------|-----|
 | `ScreenManager.exe` | служба / программа |
 | `td_tests.exe` | юнит-тесты ядра: протокол (по общим векторам), H.264 (разбор и патч SPS, POC type 0 → 2), профили, TOML, config, логи |
-| `td_selftest.exe` | проверка захвата и NVENC без планшета: пишет `.h264` (`--out`, `--raw` — до перезаписи), печатает время кодирования и память (`--trim` — как в службе). Отладка перезаписи H.264: `--to-poc0 in out` (2 → 0) и `--rewrite in out` (0 → 2) |
+| `td_selftest.exe` | проверка захвата и NVENC без планшета: пишет `.h264` (`--out`, `--raw` — до перезаписи), печатает время кодирования и память (`--trim` — как в службе). Отладка перезаписи H.264: `--to-poc0 in out` (2 → 0) и `--rewrite in out` (0 → 2). `td_selftest --touch` проверяет ввод касаний и пера в собственном маленьком окне. |
 | `ScreenManager.apk` | кладётся сюда скриптом сборки Android; служба ставит APK из своей папки |
 
 Пресет `core-only` собирает только ядро и тесты, без Windows-части (для проверки на других компиляторах).
@@ -38,8 +38,10 @@ powershell -ExecutionPolicy Bypass -File tools\build-android.ps1
 Скрипт запускает `gradlew testDebugUnitTest assembleRelease` и копирует APK в `pc/build/release` и `pc/build/debug`.
 `-SkipTests` пропускает юнит-тесты.
 
-Release-сборка минифицирована (R8) и подписана **debug-ключом**: этого достаточно для установки через adb.
-Для публикации подставьте свой ключ в `signingConfigs` в `android/app/build.gradle.kts`.
+Release-сборка минифицирована (R8) и подписана ключом, описанным в `%USERPROFILE%\.screenmanager\signing.properties`
+(`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; другой путь — `SM_SIGNING_PROPERTIES`). Без этого файла берётся
+debug-ключ, Gradle выводит предупреждение. Ключа в репозитории нет, **храните резервную копию**: Android обновляет
+приложение только с той же подписью. Если подпись другая, служба удаляет старое приложение и ставит новое.
 
 Версии: AGP 8.13, Kotlin 2.2, Gradle 9.2 (wrapper), compileSdk 36, targetSdk 35, minSdk 30. Зависимостей, кроме
 junit для тестов, нет.

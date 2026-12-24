@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+// Release signing key: kept outside the repository, see docs/building.md. Without it the debug key is used.
+val signingProps = Properties().apply {
+    val path = System.getenv("SM_SIGNING_PROPERTIES") ?: "${System.getProperty("user.home")}/.screenmanager/signing.properties"
+    file(path).takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+val hasReleaseKey = signingProps.getProperty("storeFile")?.let { file(it).isFile } == true
 
 android {
     namespace = "app.screenmanager"
@@ -11,8 +20,17 @@ android {
         applicationId = "app.screenmanager"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+    }
+
+    signingConfigs {
+        if (hasReleaseKey) create("release") {
+            storeFile = file(signingProps.getProperty("storeFile"))
+            storePassword = signingProps.getProperty("storePassword")
+            keyAlias = signingProps.getProperty("keyAlias")
+            keyPassword = signingProps.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
@@ -20,8 +38,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Installed by the PC over adb, never published: the debug key is enough.
-            signingConfig = signingConfigs.getByName("debug")
+            if (!hasReleaseKey) logger.warn("ScreenManager: no release key, signing with the debug key")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
         }
     }
     compileOptions {

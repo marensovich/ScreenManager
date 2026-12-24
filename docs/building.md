@@ -22,7 +22,7 @@ runs `td_tests`; `-Preset debug` builds the debug version. Output goes to `pc/bu
 |------|------|
 | `ScreenManager.exe` | the service / program |
 | `td_tests.exe` | core unit tests: protocol (shared vectors), H.264 (SPS parsing and patching, POC type 0 → 2), profiles, TOML, config, logging |
-| `td_selftest.exe` | capture and NVENC check without a tablet: writes `.h264` (`--out`; `--raw` — before rewriting), prints encode time and memory (`--trim` — as in the service). H.264 rewrite debugging: `--to-poc0 in out` (2 → 0) and `--rewrite in out` (0 → 2) |
+| `td_selftest.exe` | capture and NVENC check without a tablet: writes `.h264` (`--out`; `--raw` — before rewriting), prints encode time and memory (`--trim` — as in the service). H.264 rewrite debugging: `--to-poc0 in out` (2 → 0) and `--rewrite in out` (0 → 2). `td_selftest --touch` checks touch and pen injection in a small window of its own. |
 | `ScreenManager.apk` | copied here by the Android build script; the service installs the APK from its own folder |
 
 The `core-only` preset builds only the core and the tests, without the Windows part (for checking other compilers).
@@ -39,8 +39,10 @@ powershell -ExecutionPolicy Bypass -File tools\build-android.ps1
 The script runs `gradlew testDebugUnitTest assembleRelease` and copies the APK to `pc/build/release` and
 `pc/build/debug`. `-SkipTests` skips the unit tests.
 
-The release build is minified (R8) and signed with the **debug key**, which is enough for installing over adb.
-To publish it elsewhere, put your own key into `signingConfigs` in `android/app/build.gradle.kts`.
+The release build is minified (R8) and signed with the key described in `%USERPROFILE%\.screenmanager\signing.properties`
+(`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; another path: `SM_SIGNING_PROPERTIES`). Without that file the
+debug key is used and Gradle prints a warning. The key is not in the repository; **keep a backup**: Android updates an app
+only over the same signature. If the signature differs, the service removes the old app and installs the new one.
 
 Versions: AGP 8.13, Kotlin 2.2, Gradle 9.2 (wrapper), compileSdk 36, targetSdk 35, minSdk 30. No dependencies other
 than junit for tests.

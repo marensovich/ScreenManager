@@ -14,7 +14,7 @@
 ;   - The tablet app is not installed here: the service installs/updates it over ADB when a tablet is plugged in.
 ;   - NVIDIA driver profile: maximum performance for ScreenManager.exe (NVENC is 3x slower at idle clocks).
 
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 #define DriverDir "drivers\sudovda"
 #if !FileExists(AddBackslash(SourcePath) + DriverDir + "\SudoVDA.inf")
   #error "installer\drivers\sudovda is missing: run tools\build-driver.ps1"
@@ -105,6 +105,10 @@ var
 begin
   if FileExists(ExpandConstant('{app}\ScreenManager.exe')) then
     Exec(ExpandConstant('{app}\ScreenManager.exe'), '--uninstall --quiet', '', SW_HIDE, ewWaitUntilTerminated, rc);
+  // the adb server started by the service outlives it and keeps adb.exe locked; only ours, never the user's
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -Command "Get-Process adb -EA 0 | ? { $_.Path -like ''' + ExpandConstant('{app}') + '\*'' } | Stop-Process -Force -PassThru | Wait-Process -Timeout 10"',
+    '', SW_HIDE, ewWaitUntilTerminated, rc);
   Result := '';
 end;
 

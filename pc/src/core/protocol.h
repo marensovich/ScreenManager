@@ -39,7 +39,7 @@ enum class MsgType : uint8_t {
     Ping = 0x60,
     Pong = 0x61,
     Bye = 0x70,
-    Touch = 0x80,  // reserved, after 1.0
+    Touch = 0x80,  // since 1.1
 };
 
 const char* to_string(MsgType t);
@@ -254,6 +254,10 @@ struct Notify {
 };
 
 struct Touch {
+    static constexpr uint8_t kDown = 0, kMove = 1, kUp = 2, kCancel = 3;
+    static constexpr uint8_t kActionMask = 0x0F;
+    static constexpr uint8_t kPen = 0x10;   // stylus, otherwise a finger
+    static constexpr uint8_t kMore = 0x80;  // the next TOUCH belongs to the same frame
     uint8_t action = 0, pointer_id = 0;
     uint16_t x = 0, y = 0, pressure = 0;
 };

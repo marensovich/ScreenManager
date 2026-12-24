@@ -284,6 +284,7 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
     }
 
     private fun showSettings(on: Boolean) {
+        touch.cancel()
         if (on) settingsPanel.update(client.settings, client.testReport)
         settingsPanel.visibility = if (on) View.VISIBLE else View.GONE
     }
@@ -359,9 +360,17 @@ class StreamActivity : Activity(), StreamClient.Ui, SurfaceHolder.Callback, Chor
         }
     }
 
+    private val touch by lazy { TouchForwarder(surfaceView) { client.sendTouch(it) } }
+
+    /** Touches no view took (panels, banner and buttons consume theirs) go to the PC. */
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (streaming && firstFrame && !blanked && client.settings["touch"] == "1") touch.onTouch(ev) else touch.cancel()
+        return true
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
-            MotionEvent.ACTION_POINTER_DOWN -> if (ev.pointerCount == 3) {
+            MotionEvent.ACTION_POINTER_DOWN -> if (ev.pointerCount == 3 && (0..2).all { ev.getToolType(it) == MotionEvent.TOOL_TYPE_FINGER }) {
                 threeActive = true
                 threeDownNs = System.nanoTime()
                 threeStartX = ev.getX(0); threeStartY = ev.getY(0)

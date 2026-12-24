@@ -4,10 +4,60 @@
 #include "core/profile.h"
 #include "core/stats.h"
 #include "core/toml.h"
+#include "core/touch.h"
 #include "core/vsync.h"
 #include "test.h"
 
 using namespace td;
+
+// ---------------------------------------------------------------- touch
+
+TEST("touch: frames carry every contact, up keeps the last position") {
+    using proto::Touch;
+    using P = TouchContact::Phase;
+    TouchTracker t;
+    CHECK(t.add(Touch{Touch::kDown, 0, 100, 200, 500}));
+    auto f = t.take_frame();
+    REQUIRE(f.size() == 1);
+    CHECK(f[0].phase == P::Down);
+    CHECK(t.add(Touch{Touch::kDown, 1, 300, 400, 5000}));
+    f = t.take_frame();
+    REQUIRE(f.size() == 2);
+    CHECK(f[0].phase == P::Update);
+    CHECK(f[1].phase == P::Down);
+    CHECK_EQ(f[1].pressure, uint16_t(1024));
+    // two moves in one tablet frame
+    CHECK(!t.add(Touch{uint8_t(Touch::kMove | Touch::kMore), 0, 110, 210, 1}));
+    CHECK(t.add(Touch{Touch::kMove, 1, 310, 410, 1}));
+    f = t.take_frame();
+    CHECK_EQ(f[0].x, uint16_t(110));
+    CHECK_EQ(f[1].y, uint16_t(410));
+    t.add(Touch{Touch::kUp, 0, 999, 999, 0});
+    f = t.take_frame();
+    REQUIRE(f.size() == 2);
+    CHECK(f[0].phase == P::Up);
+    CHECK_EQ(f[0].x, uint16_t(110));
+    CHECK_EQ(t.contacts().size(), size_t(1));
+    t.cancel_all();
+    CHECK(t.take_frame()[0].phase == P::Cancel);
+    CHECK(t.empty());
+}
+
+TEST("touch: stray messages, refused contacts and the contact limit") {
+    using proto::Touch;
+    TouchTracker t;
+    t.add(Touch{Touch::kMove, 3, 1, 1, 1});
+    t.add(Touch{Touch::kUp, 3, 1, 1, 1});
+    CHECK(t.take_frame().empty());
+    t.add(Touch{Touch::kDown, 0, 1, 1, 1});
+    t.add(Touch{uint8_t(Touch::kDown | Touch::kPen), 0, 2, 2, 1});  // same id, another device
+    CHECK_EQ(t.contacts().size(), size_t(2));
+    t.drop(0, false);
+    REQUIRE(t.contacts().size() == 1);
+    CHECK(t.contacts()[0].pen);
+    for (uint8_t i = 1; i < 40; ++i) t.add(Touch{Touch::kDown, i, 1, 1, 1});
+    CHECK_EQ(t.contacts().size(), TouchTracker::kMaxContacts);
+}
 
 // ---------------------------------------------------------------- profiles
 
@@ -164,6 +214,7 @@ TEST("config: roundtrip with tablets and test results") {
     t.settings.height = 1200;
     t.settings.fps = 60;
     t.settings.cursor = CursorMode::Local;
+    t.settings.touch = false;
     t.test.valid = true;
     t.test.link = good_link();
     t.test.recommended = 1;
@@ -173,6 +224,7 @@ TEST("config: roundtrip with tablets and test results") {
     auto& b = back.tablets["HA1B2C3D"];
     CHECK_EQ(b.settings.width, uint16_t(1920));
     CHECK(b.settings.cursor == CursorMode::Local);
+    CHECK(!b.settings.touch);
     CHECK(b.test.valid);
     CHECK_EQ(b.test.recommended, uint8_t(1));
     CHECK_EQ(b.test.link.decode.size(), profiles().size());

@@ -67,7 +67,7 @@ class StreamClient(private val hello: () -> Hello, private val ui: Ui, private v
         connectThread?.interrupt()
         timer?.shutdownNow()
         timer = null
-        conn?.bye(reason)
+        conn?.let { c -> uiSender.execute { c.bye(reason) } }
         conn = null
         decoder.release()
         setState(State.Closed, "")
@@ -75,12 +75,24 @@ class StreamClient(private val hello: () -> Hello, private val ui: Ui, private v
 
     fun quit() {
         stop(Proto.BYE_APP_CLOSED)
+        uiSender.shutdown()
         tester.stop()
         decoder.quit()
         hints?.close()
     }
 
-    fun send(msg: ByteArray) = conn?.send(msg) ?: false
+    // A socket write on the main thread throws NetworkOnMainThreadException, and Connection.send then closes the
+    // connection. Everything the UI sends goes through this one thread, which also keeps the order of touches.
+    private val uiSender = Executors.newSingleThreadExecutor { r -> Thread(r, "net-ui").apply { priority = Thread.MAX_PRIORITY } }
+    /** Any thread. From the main thread the message is queued: true means the connection was open. */
+    fun send(msg: ByteArray): Boolean {
+        val c = conn ?: return false
+        if (Looper.myLooper() != Looper.getMainLooper()) return c.send(msg)
+        if (!c.isOpen) return false
+        uiSender.execute { c.send(msg) }
+        return true
+    }
+    fun sendTouch(msg: ByteArray) { send(msg) }
     fun sendSettings(kv: KeyValues) = send(Codec.settings(kv))
     fun sendCommand(id: Int) = send(Codec.command(id))
 

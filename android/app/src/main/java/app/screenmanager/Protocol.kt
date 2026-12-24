@@ -34,7 +34,7 @@ object Proto {
     const val PING = 0x60
     const val PONG = 0x61
     const val BYE = 0x70
-    const val TOUCH = 0x80 // reserved after 1.0
+    const val TOUCH = 0x80 // since 1.1
 
     const val CODEC_H264 = 0
     const val CODEC_HEVC = 1
@@ -193,7 +193,12 @@ data class Stats(val fpsCenti: Int, val decodeAvgUs: Long, val decodeP95Us: Long
                  val presentAvgUs: Long)
 data class Pong(val origNs: Long, val peerNs: Long)
 data class Notify(val level: Int, val text: String)
-data class Touch(val action: Int, val pointerId: Int, val x: Int, val y: Int, val pressure: Int)
+data class Touch(val action: Int, val pointerId: Int, val x: Int, val y: Int, val pressure: Int) {
+    companion object {
+        const val DOWN = 0; const val MOVE = 1; const val UP = 2; const val CANCEL = 3
+        const val PEN = 0x10; const val MORE = 0x80
+    }
+}
 
 object Codec {
     // ------------------------------------------------------------------ encoders (tablet -> PC mostly)

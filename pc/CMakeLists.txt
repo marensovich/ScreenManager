@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(ScreenManager VERSION 1.0.0 LANGUAGES CXX)
+project(ScreenManager VERSION 1.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -115,6 +115,7 @@ if(TD_BUILD_APP)
         src/win/device_manager.cpp
         src/win/cursor_compositor.cpp
         src/win/transport.cpp
+        src/win/touch_input.cpp
         src/win/streamer.cpp
         src/win/session.cpp
         src/win/test_scene.cpp
@@ -138,7 +139,7 @@ if(TD_BUILD_APP)
     target_compile_definitions(td_win PUBLIC TD_VERSION="${PROJECT_VERSION}")
 
     # Console tool: stage-1 check (capture -> NVENC) without a tablet.
-    add_executable(td_selftest src/win/selftest_main.cpp)
+    add_executable(td_selftest src/win/selftest_main.cpp src/win/touch_selftest.cpp)
     target_link_libraries(td_selftest PRIVATE td_win)
 
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/win/main.cpp")

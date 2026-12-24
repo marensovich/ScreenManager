@@ -169,7 +169,16 @@ bool DeviceManager::prepare(const std::string& serial) {
         TD_LOGI("installing %ls on %s", apk.c_str(), serial.c_str());
         set_app_state(serial, "Установка приложения…");
         std::string out;
-        if (!adb_.install(serial, apk, &out)) {
+        bool ok = adb_.install(serial, apk, &out);
+        if (!ok && out.find("INSTALL_FAILED_UPDATE_INCOMPATIBLE") != std::string::npos) {
+            // Signed with another key (1.0.0 used the debug key): Android updates only over the same signature.
+            // The app keeps nothing of value on the tablet, its settings live on the PC.
+            TD_LOGW("app on %s has another signature, reinstalling", serial.c_str());
+            adb_.uninstall(serial, package_);
+            out.clear();
+            ok = adb_.install(serial, apk, &out);
+        }
+        if (!ok) {
             set_app_state(serial, "Ошибка установки: " + out);
             if (cb_.error) cb_.error("Не удалось установить приложение на планшет: " + out);
             return false;

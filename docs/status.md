@@ -1,4 +1,4 @@
-# Verification status (version 1.0.0)
+# Verification status (version 1.1.0)
 
 **English** | [Русский](ru/status.md)
 
@@ -11,9 +11,9 @@ what hasn't been checked yet.
 | What | How | Result |
 |------|-----|--------|
 | PC build (release) | `tools/build-pc.ps1` | no errors or warnings; `ScreenManager.exe` ≈ 1.4 MB (including Dear ImGui) |
-| PC unit tests | `td_tests` | 41 / 41 (re-run 2026-12-20): protocol against the shared vectors, H.264 / SPS / POC type 2 (CABAC, CAVLC), profiles and recommendation, TOML, config, logging |
+| PC unit tests | `td_tests` | 43 / 43 (re-run 2026-12-25): touch contacts, protocol against the shared vectors, H.264 / SPS / POC type 2 (CABAC, CAVLC), profiles and recommendation, TOML, config, logging |
 | Android build | `tools/build-android.ps1` | APK ≈ 140 KB (R8), no Kotlin warnings |
-| Android unit tests | `testDebugUnitTest` | 13 / 13 (re-run 2026-12-20): the same protocol vectors (23), NAL parsing, percentiles, clock sync |
+| Android unit tests | `testDebugUnitTest` | 13 / 13 (re-run 2026-12-25): the same protocol vectors (23), NAL parsing, percentiles, clock sync |
 | NVENC | `td_selftest` | SPS correct after patching, 181 frames, encode p95 4.2 ms; the stream decodes in FFmpeg (PyAV) |
 | POC type 2 on real streams | `td_selftest --to-poc0` / `--rewrite` + FFmpeg (PyAV) | x264 CABAC (2 refs, weighted prediction, 4 slices), x264 CAVLC (3 slices), NVENC: the type 0 version decodes frame-for-frame like the source, rewriting back gives byte-identical slices. NVENC (RTX 3070, ULL without B-frames) already writes type 2 itself — then only the SPS VUI changes |
 | PC ↔ tablet simulator | `tools/fake_tablet.py` over loopback | HELLO, link test (≈ 10 Gbit/s), RTT p50 0.2 ms, decoder test of all profiles (2560×1600: avg 2.7 ms, p95 5 ms in PyAV), TEST_REPORT, SETTINGS, CONFIG, VIDEO decodes without errors |
@@ -109,27 +109,41 @@ gives p95 7.5 ms both ways. Private commit is address space reserved by the driv
   the stream comes back by itself. After the monitor is re-created Windows draws the taskbar on it a few seconds late;
   that's Windows behaviour, the picture is streamed as is.
 
+### Version 1.1.0 (2026-12-25)
+
+- Touch injection, `td_selftest --touch` as a regular user: position, two fingers, a resting finger held for 600 ms, pen
+  with pressure, the finger lifted when the session ends. Synthetic pointer devices count coordinates from the corner of
+  the virtual desktop, which matters when a monitor stands to the left of or above the primary one.
+- Tablet side on the emulator against a stub PC: tap, swipe, stylus, two fingers; a third finger cancels the touch.
+- New signing key, by hand with adb on the emulator: 1.0.0 → 1.1.0 is refused with
+  `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, uninstall + install works, 1.1.0 over itself updates normally.
+- Lenovo Tab P11 Pro with the installed service (SYSTEM): tap and swipe (`adb shell input`) reach a window on the tablet's
+  monitor at the right place; a window running as administrator gets nothing.
+- Upgrade 1.0.0 → 1.1.0 with the installer: the service replaced the tablet app signed with the debug key by itself, the
+  PC settings were kept. The installer now also stops the service's adb server, which used to lock `adb.exe`.
+- Messages from the tablet UI thread dropped the connection on the Android 17 emulator (`NetworkOnMainThreadException`);
+  they now go through a separate thread. On the tablet, changing the codec in the panel keeps the connection.
+- HEVC: `OMX.qcom.video.decoder.hevc` starts at 1920×1200@60 after switching from H.264, and back. Latency not measured.
+- The numbers above were measured with 1.0.0.
+
 ## Not verified
+
+- A real stylus and real fingers on the tablet (only injected events so far), touch while UAC or the sign-in screen is shown.
 
 - Cursor latency (target ≤ 5 ms) and real latency measured with a camera in test mode.
 - The `SurfaceControl` cursor layer on Android 11: that the video stays a hardware plane (`dumpsys SurfaceFlinger`:
   the video layer is `DEVICE`, not `CLIENT`).
 - adb throughput over real USB 3 and the profile thresholds for it: the tablet only ever connected as USB 2.0.
-- Portrait orientation, 120 Hz on the tablet (the P11 Pro is 60 Hz), HEVC.
+- Portrait orientation, 120 Hz on the tablet (the P11 Pro is 60 Hz).
 - Sign-in screen and UAC while the PC is locked, worker restart on a user switch, brightness during BLANK.
 - The interactive setup wizard (pages, images) — only the silent mode was tested.
 - ScreenManager window buttons, 10 s recording, debug report, test mode window — rendered but not clicked through.
 - Colour: NVENC writes BT.709 limited range VUI. Colours on the tablet weren't compared.
 - Running alongside spacedesk (also IddCx) and Apollo.
 
-**Other:**
-
-- The release APK is signed with the debug key.
-- TOUCH (input from the tablet) is reserved in the protocol and not implemented.
-
 ## How to check on your hardware
 
-1. Install `ScreenManager-1.0.0-setup.exe`. Connect the tablet and make sure the app got installed, the monitor
+1. Install `ScreenManager-1.1.0-setup.exe`. Connect the tablet and make sure the app got installed, the monitor
    appeared and the test passed (ScreenManager window → Tablet; log `%ProgramData%\ScreenManager\logs\worker.log`).
 2. Turn on the statistics on the tablet (three-finger double tap): FPS, decode, capture → screen.
 3. Test mode from the tray plus a camera photo: the real latency.

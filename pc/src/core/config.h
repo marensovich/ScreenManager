@@ -36,6 +36,8 @@ struct TabletSettings {
     uint8_t slices = 4;
     bool intra_refresh = true;
     uint8_t vbv_frames = 1;
+    // Input
+    bool touch = true;  // touches and stylus of the tablet act in Windows
     // Lock
     LockBehavior lock = LockBehavior::Auto;
     uint8_t blank_brightness = 0;  // percent; 0 = minimum
@@ -84,6 +86,7 @@ struct SettingsChange {
     bool profile_changed = false;   // resolution/fps -> re-create monitor + encoder
     bool encoder_changed = false;   // bitrate/codec/slices... -> re-init encoder only
     bool display_changed = false;   // refresh / orientation
+    bool touch_changed = false;     // touch input switched on or off
     std::vector<std::string> errors;
 };
 SettingsChange apply_settings(TabletSettings& s, const proto::KeyValues& kv);

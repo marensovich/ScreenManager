@@ -91,6 +91,7 @@ AppConfig AppConfig::from_toml(const std::string& text, std::string* error) {
         s.slices = uint8_t(doc->get_int(p, "slices", 4));
         s.intra_refresh = doc->get_bool(p, "intra_refresh", true);
         s.vbv_frames = uint8_t(doc->get_int(p, "vbv_frames", 1));
+        s.touch = doc->get_bool(p, "touch", true);
         s.lock = doc->get_string(p, "lock", "auto") == "black" ? LockBehavior::AlwaysBlack : LockBehavior::Auto;
         s.blank_brightness = uint8_t(doc->get_int(p, "blank_brightness", 0));
         s.stats_overlay = doc->get_bool(p, "stats_overlay", false);
@@ -155,6 +156,7 @@ std::string AppConfig::to_toml() const {
         d.set(p, "slices", int64_t(s.slices));
         d.set(p, "intra_refresh", s.intra_refresh);
         d.set(p, "vbv_frames", int64_t(s.vbv_frames));
+        d.set(p, "touch", s.touch);
         d.set(p, "lock", std::string(lock_str(s.lock)));
         d.set(p, "blank_brightness", int64_t(s.blank_brightness));
         d.set(p, "stats_overlay", s.stats_overlay);
@@ -216,6 +218,7 @@ proto::KeyValues settings_to_kv(const TabletSettings& s, const Profile& e) {
         {"slices", std::to_string(s.slices)},
         {"intra_refresh", b(s.intra_refresh)},
         {"vbv_frames", std::to_string(s.vbv_frames)},
+        {"touch", b(s.touch)},
         {"lock", lock_str(s.lock)},
         {"blank_brightness", std::to_string(s.blank_brightness)},
         {"stats_overlay", b(s.stats_overlay)},
@@ -278,6 +281,8 @@ SettingsChange apply_settings(TabletSettings& s, const proto::KeyValues& kv) {
             if (bl) { s.intra_refresh = *bl; ch.encoder_changed = true; } else err(k, v);
         } else if (k == "vbv_frames") {
             if (int_in(1, 10)) { s.vbv_frames = uint8_t(*i); ch.encoder_changed = true; } else err(k, v);
+        } else if (k == "touch") {
+            if (bl) { ch.touch_changed = s.touch != *bl; s.touch = *bl; } else err(k, v);
         } else if (k == "lock") {
             if (v == "auto") s.lock = LockBehavior::Auto;
             else if (v == "black") s.lock = LockBehavior::AlwaysBlack;
